@@ -136,13 +136,15 @@
 
       # Офисные документы (docx/xlsx/pptx/odt и т.п.) -- запрошено live
       # 2026-10-19: до этого на системе не было ни одного офисного
-      # пакета. libreoffice-fresh, а не libreoffice(-still): свежее
-      # форматов OOXML-совместимость, а стабильность "still"-ветки для
-      # десктопа не критична. Словари hunspell -- без них проверка
-      # орфографии в LibreOffice пустая; ru + en.
+      # пакета. Раньше был libreoffice-fresh (свежее OOXML-совместимость),
+      # но с 2026-08-11 (nixpkgs aliases.nix) апстрим сменил схему версий:
+      # fresh/still -- deprecated-алиасы на libreoffice-stable, и их
+      # использование даёт evaluation warning. Поэтому просто libreoffice.
+      # Словари hunspell -- без них проверка орфографии в LibreOffice
+      # пустая; ru + en.
       # XML отдельной программой не открывается намеренно: это текст,
       # его открывают VS Code / neovim.
-      libreoffice-fresh
+      libreoffice
       hunspell
       hunspellDicts.ru_RU
       hunspellDicts.en_US

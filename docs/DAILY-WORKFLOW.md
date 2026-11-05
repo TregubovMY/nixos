@@ -76,7 +76,7 @@ Docker-совместимом режиме (подробности и причи
 
 ## Открыть docx / xlsx / PDF / XML
 
-- docx, xlsx, pptx, odt — LibreOffice (`libreoffice-fresh`, словари ru/en), двойной клик в Nautilus.
+- docx, xlsx, pptx, odt — LibreOffice (`libreoffice`, словари ru/en), двойной клик в Nautilus.
 - PDF — Evince.
 - XML — это текст: VS Code (`code файл.xml`) или neovim.
 
