@@ -5,8 +5,8 @@
 # that ran upstream's Docker image.
 #
 # Source: upstream's prebuilt npm runtime bundle @kdlbs/runtime-linux-x64,
-# version 0.97.0; the hash is the registry's own `dist.integrity`
-# (https://registry.npmjs.org/@kdlbs/runtime-linux-x64/0.97.0). The `kandev`
+# version 0.98.0; the hash is the registry's own `dist.integrity`
+# (https://registry.npmjs.org/@kdlbs/runtime-linux-x64/0.98.0). The `kandev`
 # npm wrapper does nothing but run <bundle>/bin/kandev with
 # KANDEV_BUNDLE_DIR set, so the wrapper below does that directly, no Node.
 # Built from source would need Go 1.26 + Node 24 + pnpm and embeds the web
@@ -28,11 +28,11 @@
 
 stdenv.mkDerivation rec {
   pname = "kandev";
-  version = "0.97.0";
+  version = "0.98.0";
 
   src = fetchurl {
     url = "https://registry.npmjs.org/@kdlbs/runtime-linux-x64/-/runtime-linux-x64-${version}.tgz";
-    hash = "sha512-diz8wbTlhv2MIOqgW7Z/jlfPFOmrb0JQu62PRODo6NzTu1sXra7AfnbpwQsEC8iyNIGTslUVqMWnZi8lXiEJ6g==";
+    hash = "sha512-ajkxZm2EA0xJO0SvTkksKunu6PFkp6TxeCrt85EBwivm584ZS09nb0V8hbD12E0lZomla1f834Kj9y5h+mQo2g==";
   };
 
   # npm tarballs unpack into package/
