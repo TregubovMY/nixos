@@ -273,6 +273,28 @@ git add flake.lock && git commit -m "flake.lock: update nixpkgs"   # отдел�
 ```
 Если после обновления что-то сломалось — откат (выше) и `git checkout flake.lock`.
 
+Один транзитивный input (чужой input внутри другого) обновляется по пути:
+`nix flake update lanzaboote/rust-overlay`. Голое `nix flake update rust-overlay`
+ничего не сделает: он не корневой.
+
+### Свой пакет (`modules/nixos/packages/<имя>.nix`)
+
+Версии пакетов, которых нет в nixpkgs (kandev, Throne и т.п.), `flake.lock`
+не трогает: версия и хеш лежат в самом `.nix`.
+
+1. Поменять `version = "…"`.
+2. Получить новый хеш:
+   - tarball/релиз с GitHub: `nix store prefetch-file --json <url> | jq -r .hash`;
+   - npm-пакет (kandev): `dist.integrity` из реестра,
+     `curl -s https://registry.npmjs.org/<пакет>/<версия>` (поле `"integrity"`);
+   - или `hash = "";` — сборка упадёт и покажет верный хеш.
+3. Поправить версию в комментарии над деривацией (источник и версия там
+   обязательны, см. `CLAUDE.md`).
+4. `nix flake check --no-build`, затем коммит `chore(<имя>): <старая> -> <новая>`.
+
+`switch` не перезапускает работающую VM: пакет, который живёт в agent-VM
+(kandev), подхватится после `agent-vm down && agent-vm up`.
+
 ## Освободить место
 
 ```bash
