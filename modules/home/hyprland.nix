@@ -283,6 +283,29 @@
   # /app/drey/Dialect/translators/active), re-applied on every activation.
   dconf.settings."app/drey/Dialect/translators".active = "google";
 
+  # Where screenshots and screen recordings go: ~/Pictures/Screenshots
+  # (asked for 2026-11-05: they were landing in $HOME).
+  # Cause: there was no ~/.config/user-dirs.dirs at all. grimblast reads
+  # XDG_SCREENSHOTS_DIR, then XDG_PICTURES_DIR from that file (checked in
+  # its script: DEFAULT_TARGET_DIR=${XDG_SCREENSHOTS_DIR:-${XDG_PICTURES_DIR:-$HOME}}),
+  # and with neither set it falls back to $HOME. swappy has the same
+  # fallback for its "save" button.
+  # Written as a plain file rather than xdg.userDirs.enable: that option
+  # also pins Desktop/Documents/Downloads/Music/... to the HM defaults for
+  # stateVersion 24.05 and would fight xdg-user-dirs on a machine where
+  # they are named differently. Only the two dirs we need are set.
+  # XDG_SCREENSHOTS_DIR is not part of the xdg-user-dirs spec, but grimblast
+  # (the only reader here) honours it, and it keeps ~/Pictures itself clean.
+  xdg.configFile."user-dirs.dirs".text = ''
+    XDG_PICTURES_DIR="$HOME/Pictures"
+    XDG_SCREENSHOTS_DIR="$HOME/Pictures/Screenshots"
+  '';
+  # swappy reads its own config and, without save_dir, saves to $HOME.
+  xdg.configFile."swappy/config".text = ''
+    [Default]
+    save_dir=${config.home.homeDirectory}/Pictures/Screenshots
+  '';
+
   home.packages = [
     pkgs.bibata-cursors
     pkgs.grimblast
@@ -314,7 +337,10 @@
       name = "screenrec";
       runtimeInputs = with pkgs; [ wf-recorder slurp libnotify procps coreutils ];
       text = ''
-        dir="''${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings"
+        # Same folder as the screenshots (asked for 2026-11-05; was
+        # ~/Videos/Recordings). Fixed path, not an XDG variable: nothing
+        # exports XDG_SCREENSHOTS_DIR into the Hyprland session.
+        dir="$HOME/Pictures/Screenshots"
         mkdir -p "$dir"
         if pgrep -x wf-recorder >/dev/null; then
           pkill -INT -x wf-recorder
@@ -604,7 +630,7 @@ hl.bind("SUPER + Print", hl.dsp.exec_cmd("grimblast copysave active"))
 -- binds above (which don't call `edit` at all) unaffected either way.
 hl.bind("SUPER + SHIFT + Print", hl.dsp.exec_cmd("GRIMBLAST_EDITOR=swappy grimblast edit area"))
 -- Screen recording (screenrec, see home.packages): press once to start,
--- same keys again to stop; files in ~/Videos/Recordings. Region / whole
+-- same keys again to stop; files in ~/Pictures/Screenshots (next to the screenshots). Region / whole
 -- screen. SUPER+R alone is DMS's togglesplit, these combos are free.
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("screenrec area"))
 hl.bind("SUPER + CTRL + R", hl.dsp.exec_cmd("screenrec screen"))

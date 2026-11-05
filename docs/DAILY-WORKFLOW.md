@@ -250,7 +250,7 @@ Timeline). Данные локальные: `~/.local/share/activitywatch`. Не
 | CapsLock | переключить раскладку en/ru |
 | Print / SHIFT+Print / SUPER+Print | скриншот области / экрана / окна |
 | SUPER+SHIFT+Print | скриншот области с рисованием (swappy) |
-| SUPER+SHIFT+R / SUPER+CTRL+R | запись области / экрана (повтор — стоп) |
+| SUPER+SHIFT+R / SUPER+CTRL+R | запись области / экрана (повтор — стоп); скриншоты и записи лежат в `~/Pictures/Screenshots` |
 | SUPER+ALT+T | перевести выделенный текст (Dialect) |
 | Ctrl+Shift+C/V (в терминале) | копировать/вставить |
 
