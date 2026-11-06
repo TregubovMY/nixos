@@ -71,7 +71,7 @@ RAM, которую хост не может забрать сам. Поэтом
 | Папки проектов | да, по тем же путям; запись в них — **канал на хост** (см. ниже) |
 | Сессии Claude, история | да (`claude-accounts/shared`) |
 | Skills, agents, commands, plugins, `settings.json`/`CLAUDE.md` аккаунтов | видны, **только чтение** — менять на хосте (см. «Настройки Claude») |
-| Аккаунты Claude | только перечисленные в `claudeAccounts` (в них токен входа); правила `~/.config/claude-accounts/rules` — да, только чтение; `claude-use` внутри VM меняет аккаунт только в VM |
+| Аккаунты Claude | только перечисленные в `claudeAccounts` (в них токен входа); правила `~/.config/claude-accounts/rules` — да, только чтение; `claude-use <аккаунт>` внутри VM не работает (каталог read-only) — переключать на хосте или `agent-vm account` |
 | Docker | **нет**: свой демон, образы и тома в VM (`docker.img`, переживают перезапуск). Публичные образы VM качает сама (`docker pull` через прокси). Образы хоста не видны вживую — **копируются**: `agent-vm docker-load` (имена, маски, без тега = все теги, `--all`), а список `agentVm.dockerImages` — при каждом `agent-vm up`. Уже скопированные пропускаются, другой тег того же образа — просто `docker tag`; пересобранный на хосте — копируется заново при следующем `up`/`docker-load`. Приватный реестр: `docker login` в VM не сохранит токен (`DOCKER_CONFIG=/etc/agent-docker` только для чтения) — такие образы через `dockerImages`. Сокет хоста не пробрасывается никогда |
 | git | имя, e-mail, `includeIf`-идентичности; **без ssh, без credential helper, без gpg**. Пушить с хоста или по https-токену на один репозиторий (как — README llm-dev-template, «Push из VM без ssh») |
 | Языки (mise) | рантаймы хоста, только чтение (`MISE_SHARED_INSTALL_DIRS`); свои установки и shims VM — в `~/.local/share/mise-vm`. Shims в `PATH` у всех процессов VM (терминалы, `aiv`, агенты kandev/dsh), версия — по `.tool-versions`/`mise.toml` папки, без пина — системная (у ruby системной нет). Гемы — в `~/.local/state/gems` VM. Заголовки системных библиотек для нативных гемов — в `CPATH`/`PKG_CONFIG_PATH`. Всё окружение — один файл `/etc/agent-vm/env.sh` |
@@ -169,7 +169,7 @@ work/        логин рабочего аккаунта + .claude.json
 `projects/` общий. Какой аккаунт активен (первое совпадение):
 
 1. `CLAUDE_ACCOUNT=work claude …` — разово;
-2. `claude-use <аккаунт>` — переключатель «до отмены», действует на хосте **и** в VM;
+2. `claude-use <аккаунт>` — переключатель «до отмены» (файл `~/.config/claude-accounts/override`), действует на хосте **и** в VM; выполнять на хосте — в VM каталог правил read-only;
 3. `agent-vm account <аккаунт>` — по умолчанию в VM;
 4. правила хоста `~/.config/claude-accounts/rules`:
    ```

@@ -21,17 +21,22 @@
 #
 # Which account is used (first match wins; `claude-use resolve`):
 #   1. $CLAUDE_ACCOUNT                  explicit, one invocation
-#   2. <root>/.override                 set by `claude-use <account>` (global, until --auto)
+#   2. <rules dir>/override             set by `claude-use <account>` (global, until --auto)
 #   3. $CLAUDE_ACCOUNT_DEFAULT          set by `agent-vm` from its default account (agent-vm account)
 #   4. rules file, longest matching `path = account` for $PWD, then `default = account`
 #      (~/.config/claude-accounts/rules; plain data, never sourced)
-# The override lives in <root> (not in $HOME) so the VM sees it too:
-# switching on the host also switches the agents in the VM.
+# The override lives next to the rules file (~/.config/claude-accounts/), NOT
+# in <root>: the VM mounts only shared/ and the listed account dirs from
+# <root> (modules/nixos/agent-vm.nix, claudeMounts), so <root>/.override was
+# invisible there and `claude-use work` on the host silently did nothing in
+# the VM (found 2026-11-06). The rules dir is mounted read-only into the VM,
+# so the host's switch reaches the agents, and the VM cannot flip the host's
+# account. Consequence: `claude-use <account>` only works on the host.
 set -euo pipefail
 
 root="${CLAUDE_ACCOUNTS_ROOT:-$HOME/.local/share/claude-accounts}"
 rules="${XDG_CONFIG_HOME:-$HOME/.config}/claude-accounts/rules"
-override="$root/.override"
+override="$(dirname "$rules")/override"
 
 # Directories/files that are shared between accounts. NOT settings.json and
 # CLAUDE.md: claude-code may rewrite them via write-temp-and-rename, which
@@ -219,7 +224,7 @@ case "${1:-}" in
     IFS=$'\t' read -r acct _ < <(resolve)
     printf '%s\n' "$root/$acct"
     ;;
-  --auto) rm -f "$override"; echo "claude-use: override cleared" ;;
+  --auto) rm -f "$override" 2>/dev/null || [ ! -e "$override" ] || die "cannot remove $override (read-only inside the VM?): run on the host"; echo "claude-use: override cleared" ;;
   --list) list_accounts ;;
   --add) [ -n "${2:-}" ] || die "usage: claude-use --add <name>"; add_account "$2" ;;
   --import) [ -n "${2:-}" ] || die "usage: claude-use --import <name> --yes"; import_default "$2" "${3:-}" ;;
@@ -229,7 +234,9 @@ case "${1:-}" in
   -*) die "unknown option: $1 (see --help)" ;;
   *)
     account_exists "$1" || die "unknown account '$1'; existing: $(list_accounts | tr '\n' ' ')"
-    printf '%s\n' "$1" >"$override"
+    mkdir -p "$(dirname "$override")"
+    printf '%s\n' "$1" >"$override" 2>/dev/null \
+      || die "cannot write $override (read-only inside the VM?): switch on the host, or use 'agent-vm account <name>' for the VM default"
     echo "claude-use: now using '$1' everywhere (host and VM) until: claude-use --auto"
     echo "  continue the last conversation:  claude --continue"
     ;;
