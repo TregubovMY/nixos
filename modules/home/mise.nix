@@ -87,10 +87,9 @@ in
   # work. Reproduced live 2026-10-18: `mise install node@24.3.0` and
   # `mise install python@3.14` both fell into source builds and failed on
   # missing build tools (python/make not on PATH) before this was found.
-  # Ruby is unaffected by this flag either way -- mise's ruby-build
-  # backend has no precompiled-binary path on Linux at all, source build
-  # is its only option, which is why rubyBuildToolchain/rubyBuildLibs
-  # below still exist and are still needed.
+  # Ruby is NOT unaffected (corrected 2026-11-06): newer mise has a
+  # precompiled Ruby path too, so MISE_RUBY_COMPILE=true is set below to
+  # keep Ruby compiling from source -- see the comment there.
   #
   # Set via env var, not globalConfig.settings (see above, this is the
   # replacement for that) -- confirmed live, `MISE_ALL_COMPILE=false mise
@@ -172,5 +171,21 @@ in
     LIBRARY_PATH = lib.concatMapStringsSep ":" (p: "${lib.getLib p}/lib") rubyBuildLibs;
     PKG_CONFIG_PATH = lib.concatMapStringsSep ":" (p: "${p.dev}/lib/pkgconfig") rubyBuildLibs;
     MISE_ALL_COMPILE = "false";
+    # Ruby is the exception to the line above (2026-11-06): mise 2026.10.x
+    # downloads a PRECOMPILED Ruby unless ruby.compile=true, and with
+    # all_compile=false that is what happens (`mise settings get
+    # ruby.compile` -> not set). That binary's RbConfig hardcodes
+    # MAKEDIRS=/bin/mkdir and INSTALL=/usr/bin/install -- paths that do not
+    # exist on NixOS -- so every `gem install` of a native-extension gem
+    # compiled fine and then died at the install step ("/bin/sh:
+    # /bin/mkdir: No such file or directory", make Error 127; reproduced
+    # with bigdecimal 3.3.1 via `bundle install`). Compiling Ruby locally
+    # makes ./configure record the real tool paths. Needs rubyBuildToolchain/
+    # rubyBuildLibs above (which is why they exist). Alternatives rejected:
+    # services.envfs (global /bin,/usr/bin; heavier system-wide change) and
+    # MAKEFLAGS overrides per project (works, but a per-project workaround).
+    # Existing precompiled Rubies must be reinstalled once:
+    #   mise uninstall ruby@X && mise install ruby@X
+    MISE_RUBY_COMPILE = "true";
   };
 }
