@@ -768,6 +768,16 @@ nmcli connection up work        # или переключатель в меню 
   `kandev`, `ExecStartPre` с `+`, от root), на хосте симлинк по тому же пути
   (tmpfiles `L`), чтобы пути worktree в git совпадали. Раньше в VM был
   симлинк — kandev 0.97 его отвергает (2026-11-02). `CLAUDE_CODE_EXECUTABLE` указывает на обёртку аккаунтов.
+- Docker-образы хоста → VM (`agent-vm docker-load`, `agentVm.dockerImages`,
+  2026-11-03): копирование `podman save | docker load`, не общий storage
+  (иначе VM получила бы доступ к хранилищу/сокету хоста). Сравнить по ID
+  нельзя: `podman save` переписывает конфиг в docker-archive, ID в VM другой
+  (проверено: shellcheck `1b75f92c…` на хосте, `0d4647aa…` в VM). Поэтому VM
+  хранит карту «ID хоста → ID VM» в `~/.local/state/agent-vm/docker-loaded`;
+  образ пропускается, если ID хоста в карте и тот ID VM ещё есть в Docker VM
+  (после сброса `docker.img` копируется заново), другой тег того же образа —
+  `docker tag` без передачи. Маски — shell glob по полному и короткому
+  (`docker.io/library/` срезан) имени, без тега = `:*`.
 - Не проверено на живой VM: установка dsh через прокси, `dsh web` за
   socat, создание worktree в смонтированной папке (права, inode).
 

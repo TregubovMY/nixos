@@ -16,7 +16,10 @@
 #                                    (--auto: back to the path rules, ~/.config/claude-accounts/rules)
 #   agent-vm forward PORT...         open 127.0.0.1:PORT on the host -> the VM's PORT (ssh -L, background;
 #                                    5432 = its Postgres, 6379 = its Redis)
-#   agent-vm docker-load IMAGE...    copy images from the host's podman/docker into the VM's Docker
+#   agent-vm docker-load IMAGE...    copy images from the host's podman/docker into the VM's Docker;
+#                                    IMAGE may be a glob (`registry/team/*`), no tag = all tags
+#   agent-vm docker-load --all       every tagged image of the host
+#   agent-vm docker-load             the list agentVm.dockerImages (also done by `up`)
 #   agent-vm status | urls | test | reset
 #   agent-vm mounts                  what is mounted (host path = VM path)
 #
@@ -30,6 +33,7 @@ guest_ip=${AGENT_VM_GUEST_IP:?}
 vm_user=${AGENT_VM_USER:?}
 ports=${AGENT_VM_PORTS:-}
 mounts=${AGENT_VM_MOUNTS:-}
+docker_images=${AGENT_VM_DOCKER_IMAGES:-}
 unit=microvm@agent.service
 account_file="${XDG_CONFIG_HOME:-$HOME/.config}/agent-vm/account"
 
@@ -101,6 +105,96 @@ write_gitconfig() {
   done < <(git config --global --get-regexp '^includeif\.gitdir:.*\.path$' 2>/dev/null || true)
 }
 
+# ---- Host images -> the VM's Docker ----------------------------------------
+# The VM has its own Docker (own disk); the host's images are never shared
+# live -- that would need the host's socket/storage in the VM. They are
+# copied: `podman save | ssh vm docker load`.
+#
+# Skipping what is already there: the image ID can NOT be compared across
+# the two sides -- `podman save` rewrites the image config into the
+# docker-archive format, so the VM gets another ID (checked live 2026-11-03:
+# koalaman/shellcheck:stable 1b75f92c... on the host, 0d4647aa... in the VM).
+# So the VM keeps a map "host ID -> VM ID" of what was copied
+# (~/.local/state/agent-vm/docker-loaded, on its home disk). An image is
+# skipped when its host ID is in the map AND that VM ID still exists in the
+# VM's Docker (a reset docker.img makes it copy again); another tag of an
+# already copied image is just `docker tag`ged, no second transfer.
+
+host_engine() {
+  if command -v podman >/dev/null; then echo podman
+  elif command -v docker >/dev/null; then echo docker
+  else die "no podman/docker on the host"; fi
+}
+
+# docker.io/library/postgres:16 -> postgres:16 (how Docker shows such names).
+short_name() { local n=${1#docker.io/}; printf '%s' "${n#library/}"; }
+
+# "name id" for every tagged image on the host.
+host_images() {
+  local n id
+  "$eng" images --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' | while read -r n id; do
+    case "$n" in *'<none>'*) continue ;; esac
+    case "$id" in sha256:*) ;; *) id="sha256:$id" ;; esac
+    echo "$n $id"
+  done | sort -u
+}
+
+# Patterns -> "name id" lines. A pattern is matched as a shell glob against
+# the full name and the short one; without a tag it means all its tags
+# (`postgres` = `postgres:*`, `harbor/team/*` = everything under it).
+resolve_images() {
+  local all p n id hit
+  all="$(host_images)"
+  for p in "$@"; do
+    case "${p##*/}" in *:*) ;; *) p="$p:*" ;; esac
+    hit=0
+    while read -r n id; do
+      [ -n "$n" ] || continue
+      # shellcheck disable=SC2053  # unquoted right side: glob match on purpose
+      if [[ $n == $p || $(short_name "$n") == $p ]]; then echo "$n $id"; hit=1; fi
+    done <<<"$all"
+    [ "$hit" = 1 ] || echo "agent-vm: no host image matches $p" >&2
+  done | sort -u
+}
+
+docker_load() {
+  local list vm_state map vm_ids vm_names n hid vmid cur failed=0 copied=0 tagged=0 skipped=0
+  eng="$(host_engine)"
+  list="$(resolve_images "$@")"
+  [ -n "$list" ] || { echo "agent-vm: nothing to copy" >&2; return 1; }
+  # shellcheck disable=SC2016  # expanded by the remote shell
+  vm_state="$(vm_ssh 'f=~/.local/state/agent-vm/docker-loaded; cat "$f" 2>/dev/null; echo "--- ids"; docker images --no-trunc --format "{{.Repository}}:{{.Tag}} {{.ID}}"')" \
+    || { echo "agent-vm: the VM's Docker does not answer" >&2; return 1; }
+  map="${vm_state%%--- ids*}"
+  vm_names="${vm_state#*--- ids}"
+  vm_ids="$(while read -r _ vmid; do echo "$vmid"; done <<<"$vm_names")"
+  while read -r n hid; do
+    # The newest line for this host ID wins (the map is append-only).
+    vmid="$(while read -r h v; do if [ "$h" = "$hid" ]; then echo "$v"; fi; done <<<"$map" | tail -n1)"
+    if [ -n "$vmid" ] && grep -qxF -- "$vmid" <<<"$vm_ids"; then
+      cur="$(while read -r vn v; do if [ "$vn" = "$(short_name "$n")" ]; then echo "$v"; fi; done <<<"$vm_names")"
+      if [ "$cur" = "$vmid" ]; then
+        skipped=$((skipped + 1)); continue
+      fi
+      echo "agent-vm: $n (same image already in the VM, tagging)"
+      if vm_ssh docker tag "$vmid" "$(printf '%q' "$n")" </dev/null; then tagged=$((tagged + 1)); else failed=$((failed + 1)); fi
+      continue
+    fi
+    echo "agent-vm: copying $n"
+    # Every other ssh in this loop gets </dev/null: the loop reads $list from
+    # stdin and ssh would swallow the rest of it. Here the pipe is its stdin.
+    if "$eng" save "$n" | vm_ssh docker load >/dev/null \
+      && vmid="$(vm_ssh docker image inspect --format '{{.Id}}' "$(printf '%q' "$n")" </dev/null)" \
+      && vm_ssh "mkdir -p ~/.local/state/agent-vm && echo $(printf '%q' "$hid $vmid") >> ~/.local/state/agent-vm/docker-loaded" </dev/null; then
+      copied=$((copied + 1)); vm_ids+=$'\n'"$vmid"; map+=$'\n'"$hid $vmid"
+    else
+      echo "agent-vm: failed to copy $n" >&2; failed=$((failed + 1))
+    fi
+  done <<<"$list"
+  echo "agent-vm: docker images: $copied copied, $tagged tagged, $skipped already there, $failed failed"
+  [ "$failed" = 0 ]
+}
+
 # The account the VM uses when nothing more specific is asked for. Empty
 # file / missing file = path rules of ~/.config/claude-accounts/rules.
 default_account() { if [ -s "$account_file" ]; then cat "$account_file"; fi; }
@@ -117,6 +211,12 @@ case "$cmd" in
     echo "agent-vm is up. Open (use a separate browser profile, the content is untrusted):"
     urls
     echo "Claude in a project folder: cd <project> && agent-vm claude   (or: ai --vm)"
+    # agentVm.dockerImages: copied on every `up` (unchanged ones are skipped
+    # in a second). A failure is only a warning -- the VM itself is up.
+    if [ -n "$docker_images" ]; then
+      mapfile -t pats <<<"$docker_images"
+      docker_load "${pats[@]}" || echo "agent-vm: not all of agentVm.dockerImages got into the VM (agent-vm docker-load to retry)" >&2
+    fi
     ;;
   down)
     systemctl stop "$unit"
@@ -135,20 +235,22 @@ case "$cmd" in
       echo "agent-vm: $cwd is not mounted into the VM (agentVm.mounts) -- starting in the VM's home instead" >&2
       workdir="$AGENT_VM_HOME"
     fi
-    # Non-login ssh command: no /etc/profile, so the npm-global bin dir (dsh)
-    # is put on PATH here -- AFTER the system path, so npm's own `claude`
-    # there never shadows the account wrapper (agent-vm.nix, extraInit).
-    env_part="PATH=\$PATH:$(printf '%q' "$AGENT_VM_HOME/.npm-global/bin") "
-    # += : a plain = here dropped the PATH part above (review 2026-11-02).
+    # Non-login ssh command: no /etc/profile, so the VM's shared environment
+    # (wrapper-first PATH, mise shims, npm-global, mise trust) is sourced
+    # here -- the same file login shells and kandev use (agent-vm.nix,
+    # /etc/agent-vm/env.sh).
+    env_part=""
+    # += : a plain = here once dropped an earlier part (review 2026-11-02).
     [ -z "$account" ] || env_part+="CLAUDE_ACCOUNT=$(printf '%q' "$account") "
     def="$(default_account)"
     [ -z "$def" ] || env_part+="CLAUDE_ACCOUNT_DEFAULT=$(printf '%q' "$def") "
+    prefix="cd $(printf '%q' "$workdir") && . /etc/agent-vm/env.sh && exec env ${env_part}"
     if [ "$cmd" = claude ]; then
-      remote="cd $(printf '%q' "$workdir") && exec env ${env_part}claude $(quote_args "$@")"
+      remote="${prefix}claude $(quote_args "$@")"
     elif [ "$#" -gt 0 ]; then
-      remote="cd $(printf '%q' "$workdir") && exec env ${env_part}$(quote_args "$@")"
+      remote="${prefix}$(quote_args "$@")"
     else
-      remote="cd $(printf '%q' "$workdir") && exec env ${env_part}bash -l"
+      remote="${prefix}bash -l"
     fi
     exec ssh -t "${ssh_opts[@]}" "$vm_user@$guest_ip" "$remote"
     ;;
@@ -182,11 +284,14 @@ case "$cmd" in
     ;;
   docker-load)
     shift
-    [ "$#" -gt 0 ] || die "docker-load IMAGE..."
-    if command -v podman >/dev/null; then eng=podman; elif command -v docker >/dev/null; then eng=docker; else die "no podman/docker on the host"; fi
-    for img in "$@"; do
-      "$eng" save "$img" | vm_ssh docker load
-    done
+    if [ "${1:-}" = --all ]; then
+      set -- '*'
+    elif [ "$#" -eq 0 ]; then
+      [ -n "$docker_images" ] || die "docker-load IMAGE... | --all  (or list images in agentVm.dockerImages)"
+      mapfile -t pats <<<"$docker_images"
+      set -- "${pats[@]}"
+    fi
+    docker_load "$@"
     ;;
   mounts)
     echo "$mounts"

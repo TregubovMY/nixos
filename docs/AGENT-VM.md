@@ -25,7 +25,10 @@ agent-vm claude --continue         # продолжить сессию (обща
 agent-vm account work              # аккаунт по умолчанию в VM; agent-vm account --auto — обратно к правилам по пути
 agent-vm shell [команда]           # шелл/команда в VM, в этой папке
 agent-vm forward 3000 5432         # 127.0.0.1:порт на хосте -> тот же порт в VM (ssh -L); 5432 — Postgres VM
-agent-vm docker-load postgres:16   # перенести образ из podman хоста в Docker VM
+agent-vm docker-load postgres:16   # скопировать образ из podman хоста в Docker VM
+agent-vm docker-load postgres      # без тега — все теги; можно маску: 'harbor.x/team/*'
+agent-vm docker-load --all         # все образы хоста
+agent-vm docker-load               # список agentVm.dockerImages (его же копирует up)
 agent-vm test                      # проверка сетевой политики ИЗ VM
 agent-vm down | status | urls | mounts | reset
 ```
@@ -43,6 +46,7 @@ agentVm = {
     { path = "/home/max/code/shared-lib"; ro = true; }
   ];
   claudeAccounts = [ "personal" "work" ];           # какие аккаунты видны в VM
+  dockerImages = [ "postgres:16-alpine" "harbor.example.com/team/*" ];  # копируются при agent-vm up
 };
 ```
 После правки: `nixos-rebuild switch`, затем `agent-vm down && agent-vm up`.
@@ -68,9 +72,9 @@ RAM, которую хост не может забрать сам. Поэтом
 | Сессии Claude, история | да (`claude-accounts/shared`) |
 | Skills, agents, commands, plugins, `settings.json`/`CLAUDE.md` аккаунтов | видны, **только чтение** — менять на хосте (см. «Настройки Claude») |
 | Аккаунты Claude | только перечисленные в `claudeAccounts` (в них токен входа); правила `~/.config/claude-accounts/rules` — да, только чтение; `claude-use` внутри VM меняет аккаунт только в VM |
-| Docker | **нет**: свой демон, образы и тома в VM. Образы хоста: `agent-vm docker-load`. Сокет хоста не пробрасывается никогда |
+| Docker | **нет**: свой демон, образы и тома в VM (`docker.img`, переживают перезапуск). Публичные образы VM качает сама (`docker pull` через прокси). Образы хоста не видны вживую — **копируются**: `agent-vm docker-load` (имена, маски, без тега = все теги, `--all`), а список `agentVm.dockerImages` — при каждом `agent-vm up`. Уже скопированные пропускаются, другой тег того же образа — просто `docker tag`; пересобранный на хосте — копируется заново при следующем `up`/`docker-load`. Приватный реестр: `docker login` в VM не сохранит токен (`DOCKER_CONFIG=/etc/agent-docker` только для чтения) — такие образы через `dockerImages`. Сокет хоста не пробрасывается никогда |
 | git | имя, e-mail, `includeIf`-идентичности; **без ssh, без credential helper, без gpg**. Пушить с хоста или по https-токену на один репозиторий (как — README llm-dev-template, «Push из VM без ssh») |
-| Языки (mise) | рантаймы хоста, только чтение (`MISE_SHARED_INSTALL_DIRS`) |
+| Языки (mise) | рантаймы хоста, только чтение (`MISE_SHARED_INSTALL_DIRS`); свои установки и shims VM — в `~/.local/share/mise-vm`. Shims в `PATH` у всех процессов VM (терминалы, `aiv`, агенты kandev/dsh), версия — по `.tool-versions`/`mise.toml` папки, без пина — системная (у ruby системной нет). Гемы — в `~/.local/state/gems` VM. Заголовки системных библиотек для нативных гемов — в `CPATH`/`PKG_CONFIG_PATH`. Всё окружение — один файл `/etc/agent-vm/env.sh` |
 | ssh-ключи, ssh-agent, Bitwarden, `~/.ssh` | нет |
 | Сеть | только интернет через фильтрующий прокси; LAN, VPN, `podman0`, метаданные — нет |
 | Postgres 16, Redis | **свои, внутри VM, поднимаются сами при старте** (loopback; `PGHOST=127.0.0.1`, `PGUSER=postgres` без пароля, `REDIS_URL=redis://127.0.0.1:6379/0`); данные на своих дисках, переживают `down`/`up`; с хоста — `agent-vm forward 5432 6379`. Отключить: `agentVm.services = false` |
@@ -205,6 +209,16 @@ claude-use                   # кто сейчас активен и почем�
 на хосте запускаются только разрешённые (`claude-managed.nix`). Браузер —
 Chromium из nixpkgs. На хосте в сессии Hyprland окно видно;
 `PLAYWRIGHT_MCP_HEADLESS=1` оставляет headless. В VM — только headless.
+
+### notebooklm-py в VM
+
+В VM есть `uv` и Chromium для Playwright (те же переменные, что на хосте). Пакет
+ставится руками: `uv tool install "notebooklm-py[browser]"`. Прокси домены Google
+не режет (блокирует только частные адреса). `notebooklm login` нужен видимый
+браузер, а в VM он только headless: войти на хосте (`notebooklm login`) и
+скопировать файл сессии (`~/.notebooklm`) в тот же путь в VM. Это токен Google
+в недоверенной среде: копировать только для отдельного аккаунта и при необходимости
+удалять.
 
 ### Claude Code через npm (самообновление)
 

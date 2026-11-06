@@ -266,6 +266,21 @@ in
       description = "Size of the sparse image under /var/lib/docker in the guest.";
     };
     homeDiskMiB = lib.mkOption { type = lib.types.int; default = 20 * 1024; };
+    dockerImages = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "postgres:16-alpine" "redis" "harbor.example.com/team/*" ];
+      description = ''
+        Host images (podman/docker) that `agent-vm up` copies into the VM's
+        Docker; `agent-vm docker-load` with no arguments does the same. Shell
+        globs; a name without a tag means all of its tags. Copied, not shared:
+        the VM has its own Docker, so images rebuilt on the host arrive on the
+        next `up`/`docker-load` (unchanged ones are skipped). Lives here, not in
+        ~/.config, for the same reason as `mounts`: one place for what the VM
+        gets from the host. Mainly for private-registry images, which the VM
+        cannot pull itself (no registry login inside).
+      '';
+    };
 
     upstream = {
       host = lib.mkOption { type = lib.types.str; default = "127.0.0.1"; };
@@ -491,6 +506,7 @@ in
         export AGENT_VM_USER=${cfg.user}
         export AGENT_VM_HOME=${home}
         export AGENT_VM_MOUNTS='${lib.concatStringsSep "\n" (map (m: m.path) projectMounts)}'
+        export AGENT_VM_DOCKER_IMAGES=${lib.escapeShellArg (lib.concatStringsSep "\n" cfg.dockerImages)}
         export AGENT_VM_PORTS='${lib.concatStringsSep " " (lib.mapAttrsToList (n: p: "${n}=${toString p}") forwards)}'
         export PATH=${lib.makeBinPath [ pkgs.openssh pkgs.coreutils pkgs.curl ]}:$PATH
         exec ${pkgs.bash}/bin/bash ${../../bin/agent-vm} "$@"
@@ -752,9 +768,9 @@ in
           GIT_CONFIG_SYSTEM = "/mnt/host-share/gitconfig";
           # npm -g installs (dsh) go to the user's persistent home.
           NPM_CONFIG_PREFIX = npmPrefix;
-        } // lib.optionalAttrs cfg.miseInstalls {
-          # Host runtimes, read-only; installs go to the guest's own dir.
-          MISE_SHARED_INSTALL_DIRS = miseInstalls;
+          # Same two variables as modules/nixos/notebooklm-tooling.nix.
+          PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers}";
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
         } // lib.optionalAttrs cfg.services {
           # Same client variables the former agent-sandbox set (agent-services.nix on the `agent-sandbox` branch).
           PGHOST = "127.0.0.1";
@@ -762,17 +778,85 @@ in
           REDIS_URL = "redis://127.0.0.1:6379/0";
         };
 
-        # Login shells (ttyd, `agent-vm shell`) get the npm-global bin dir;
-        # non-login ssh commands get it from bin/agent-vm. APPENDED, not
-        # prepended: npm-global/bin also holds Claude Code's own `claude`
-        # (claude-npm-install), which must not shadow the account wrapper
-        # (claude-accounts, /run/current-system/sw/bin) -- the wrapper sets
-        # CLAUDE_CONFIG_DIR and then execs that npm binary itself. Prepended,
-        # `claude` in the VM ran with ~/.claude and asked to log in
-        # (2026-11-02). dsh is only in npm-global, so the order is moot for it.
-        environment.extraInit = ''
-          export PATH="$PATH:${npmPrefix}/bin"
+        # One environment file for EVERY way a process starts in the VM:
+        # login shells (extraInit), `agent-vm claude/shell` (bin/agent-vm
+        # sources it in the ssh command) and kandev/dsh-web (their ExecStart),
+        # whose children are the agents. PATH, in this order:
+        # 1. the account wrapper (claude-accounts) -- before anything that
+        #    may hold another `claude`: the mise shims have one (a stray
+        #    Claude Code in the host's mise node), npm-global has Claude
+        #    Code's own. A bare `claude` past the wrapper runs with ~/.claude
+        #    and asks to log in (seen 2026-11-02). The wrapper execs the
+        #    npm-global binary itself.
+        # 2. mise shims: `ruby`/`node`/`go`/gem binaries resolve the version
+        #    from the cwd's .tool-versions/mise.toml. Without them agents
+        #    hand-wrote `PATH=~/.local/share/mise/installs/ruby/2.5.1/bin:...`
+        #    (2026-11-02). Shims suit non-interactive agents; `mise activate`
+        #    only works through an interactive prompt hook. A tool with no
+        #    pinned version falls through to the system one.
+        # 3. the system path, then npm-global (dsh) last.
+        # Same lessons as the former sandbox (agent-sandbox branch,
+        # packages/agent-sandbox.nix): trust the project mounts and kandev's
+        # worktrees (they lie outside the mounts as far as mise can tell,
+        # ~/.kandev/tasks; an agent can write a mise.toml into either anyway)
+        # -- untrusted mise.toml = tools silently missing; and no GOROOT from
+        # mise (it broke every other Go version the shims resolve).
+        # More of the same, checked against the sandbox 2026-11-02:
+        # - MISE_DATA_DIR is the guest's own (home.img): the host's installs
+        #   are mounted read-only at mise's DEFAULT data dir, so `mise
+        #   install` and reshim had nowhere to write; they now come in
+        #   through MISE_SHARED_INSTALL_DIRS (tested: pins 3.3.10/2.5.1 work).
+        # - GEM_HOME in the guest's home: gems can't go into the read-only
+        #   host Ruby. GEM_PATH's trailing ':' appends the Ruby's own gem dirs
+        #   (the host's, read-only) -- searched after GEM_HOME. Tested:
+        #   `gem install` works. Its bin dir goes on PATH.
+        # - headers/libs of the system packages for native gems and
+        #   node-gyp (pg, nokogiri, ...): CPATH/LIBRARY_PATH/PKG_CONFIG_PATH
+        #   on the system profile, which links /include and pkgconfig with
+        #   the "dev" outputs (extraOutputsToInstall below).
+        # - ~/.local/bin (pip --user, release binaries; nix-ld runs them).
+        # - GOFLAGS=-modcacherw: module cache files writable, so they can be
+        #   deleted without chmod.
+        # - git over ssh: no key in the VM; say so instead of an ssh error.
+        environment.etc."agent-vm/env.sh".text = ''
+          export MISE_DATA_DIR=${home}/.local/share/mise-vm
+          ${lib.optionalString cfg.miseInstalls "export MISE_SHARED_INSTALL_DIRS=${miseInstalls}"}
+          export GEM_HOME=${home}/.local/state/gems
+          export GEM_PATH="$GEM_HOME:"
+          export PATH="${claudeAccounts}/bin:${home}/.local/share/mise-vm/shims:$GEM_HOME/bin:${home}/.local/bin:$PATH:${npmPrefix}/bin"
+          export MISE_TRUSTED_CONFIG_PATHS=${lib.escapeShellArg (lib.concatStringsSep ":" (map (m: m.path) cfg.mounts ++ [ "${home}/.kandev" ]))}
+          export MISE_GO_SET_GOROOT=false
+          unset GOROOT
+          export GOFLAGS="-modcacherw''${GOFLAGS:+ $GOFLAGS}"
+          export CPATH=/run/current-system/sw/include
+          export LIBRARY_PATH=/run/current-system/sw/lib
+          export PKG_CONFIG_PATH=/run/current-system/sw/lib/pkgconfig:/run/current-system/sw/share/pkgconfig
+          export GIT_SSH_COMMAND='echo "git over ssh is not available in the agent VM: fetch/pull/push are done on the host" >&2; false'
         '';
+        environment.extraOutputsToInstall = [ "dev" ];
+        environment.pathsToLink = [ "/include" "/lib/pkgconfig" "/share/pkgconfig" ];
+        environment.extraInit = ''
+          . /etc/agent-vm/env.sh
+        '';
+
+        # Shims for the host's runtimes, which arrive read-only and already
+        # installed, so nothing in the guest runs `mise reshim` for them
+        # (gem binaries such as rspec/rails need it too). At boot, before the
+        # agent services, and hourly for runtimes/gems added on the host.
+        systemd.services.mise-reshim = {
+          wantedBy = [ "multi-user.target" ];
+          before = [ "kandev.service" "dsh-web.service" ];
+          unitConfig.RequiresMountsFor = [ home ] ++ lib.optional cfg.miseInstalls miseInstalls;
+          path = [ pkgs.mise ];
+          environment.HOME = home;
+          serviceConfig = { Type = "oneshot"; User = cfg.user; };
+          # Same MISE_DATA_DIR/shared installs as everything else.
+          script = ". /etc/agent-vm/env.sh; mise reshim";
+        };
+        systemd.timers.mise-reshim = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = { OnBootSec = "1h"; OnUnitActiveSec = "1h"; };
+        };
 
         # ---- Postgres + Redis, up from boot ------------------------------
         # Native NixOS services (agent-sandbox has to start them by hand,
@@ -821,6 +905,11 @@ in
           # projects validate their specs with it. Without it agents in the VM
           # fetched @fission-ai/openspec through `npx -y` (2026-11-02).
           openspec
+          # notebooklm-py: `uv tool install "notebooklm-py[browser]"` (not in
+          # nixpkgs). Playwright uses the nixpkgs Chromium (see sessionVariables),
+          # headless only: `notebooklm login` needs a window, so it is done on
+          # the host and the session file is copied in (docs/AGENT-VM.md).
+          uv playwright-driver.browsers
         ];
 
         # Terminal in the browser. --check-origin: a page in the user's
@@ -898,7 +987,12 @@ in
               install -d -o ${cfg.user} -g users "$tasks"
               mount --bind "$target" "$tasks"
             '');
-            ExecStart = "${pkgs.callPackage ./packages/kandev.nix { }}/bin/kandev start --backend-port ${toString forwards.kandev}";
+            # Through /etc/agent-vm/env.sh: kandev's agents inherit its env
+            # (wrapper-first PATH, mise shims, mise trust).
+            ExecStart = pkgs.writeShellScript "kandev-start" ''
+              . /etc/agent-vm/env.sh
+              exec ${pkgs.callPackage ./packages/kandev.nix { }}/bin/kandev start --backend-port ${toString forwards.kandev}
+            '';
             Restart = "on-failure";
           };
         };
@@ -1020,6 +1114,7 @@ in
             # failing while npm is still fetching; gives up waiting after
             # 10 min so a broken plugin does not keep the web UI down.
             ExecStart = pkgs.writeShellScript "dsh-web" ''
+              . /etc/agent-vm/env.sh
               for _ in $(seq 120); do [ -e "${dshCoreMarker}" ] && break; sleep 5; done
               until [ -x "${npmPrefix}/bin/dsh" ]; do sleep 5; done
               exec "${npmPrefix}/bin/dsh" web --no-open --port ${toString dshLoopbackPort} --trusted-host 127.0.0.1:${toString forwards.dsh}
