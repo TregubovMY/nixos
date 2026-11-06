@@ -32,6 +32,7 @@ in
     ../modules/nixos/dev-databases.nix
     ../modules/nixos/podman.nix
     ../modules/nixos/agent-vm.nix # microVM with Docker for agents, internet only via a filtering proxy
+    ../modules/nixos/diagnostics.nix # longer journal, ssh caller tracing, Bitwarden log -> journal
     ../modules/nixos/home-manager.nix
     ../modules/nixos/nix-ld.nix
     ../modules/nixos/notebooklm-tooling.nix

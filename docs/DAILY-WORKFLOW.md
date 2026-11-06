@@ -226,8 +226,28 @@ ActivityWatch стартует вместе с сессией (`modules/home/tim
 Timeline). Данные локальные: `~/.local/share/activitywatch`. Не видно данных:
 `systemctl --user status aw-server awatcher`.
 
+## Разбор инцидентов («кто сейчас это запросил?»)
+
+Логи настроены в `modules/nixos/diagnostics.nix`; всё лежит в journald (хранится
+до 2 месяцев / 4 GB), не в рассыпанных файлах.
+
+- **Кто попросил SSH-ключ из Bitwarden.** `journalctl -t ssh-audit --since -10min`
+  — одна строка на каждый запуск `ssh`: хост, каталог и цепочка родителей
+  (`ssh <- git <- code <- ...`). Рядом `journalctl -t bitwarden --since -10min`:
+  «Requesting sign approval», отпечаток хоста (сверить:
+  `ssh-keygen -lf ~/.ssh/known_hosts`), таймаут/отказ. Оба лога сравнивать по времени.
+- **Окно с паролем keyring.** `coredumpctl list | grep keyring` — упавший демон
+  (падение не видно в обычном журнале), `journalctl -t gnome-keyring-daemon`.
+  Демон, запущенный не PAM-ом (`ps -o args= -C gnome-keyring-daemon` без `--login`),
+  стартует заблокированным; полный выход из сессии и вход через greeter лечит.
+- **Падения вообще.** `coredumpctl info <pid>` — стек и сигнал.
+- Если `ssh-audit` не пишет — нужен `nixos-rebuild switch` (правило в `/etc/ssh/ssh_config`).
+
 ## Известные баги (не наши, ждём фикса апстрим)
 
+- **gnome-keyring 50.0 может упасть** на `OpenSession` (`assertion 'client' failed`
+  → SIGABRT, найдено 2026-11-05): демон запускается заново без PAM и просит пароль.
+  Лечение — полный перелогин. Повторится — смотреть обновление пакета в nixpkgs.
 - **Иконка Bitwarden не всегда появляется в трее DMS.** Подтверждённый
   race condition в Quickshell (на котором DMS построен) —
   [issue #1190](https://github.com/quickshell-mirror/quickshell/issues/1190),
