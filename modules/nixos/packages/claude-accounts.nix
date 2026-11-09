@@ -91,6 +91,17 @@ let
     deny = [
       "Read(~/.ssh/**)" "Read(./.env)" "Read(./.env.*)" "Read(./**/.env)" "Read(./**/.env.*)"
       "Read(./**/*.pem)" "Read(./**/*.key)" "Read(./secrets/**)"
+      # Токены агентских сервисов (LiteLLM для opencode; README, «Секреты»).
+      # Папка смонтирована в VM только на чтение, чтобы читал сам opencode,
+      # а не агент. Это защита от СЛУЧАЙНОГО чтения (2026-11-09, выбран
+      # вариант 1): Claude Code проверяет Read/Bash по этим правилам, но
+      # `cat` через обходные пути (скрипт, `sh -c`, другой инструмент) и
+      # сам opencode они не останавливают. Настоящая изоляция --
+      # прокси на хосте, добавляющий заголовок (docs/AGENT-VM.md).
+      "Read(~/.config/agent-secrets/**)"
+      "Bash(cat ~/.config/agent-secrets:*)" "Bash(less ~/.config/agent-secrets:*)"
+      "Bash(head ~/.config/agent-secrets:*)" "Bash(tail ~/.config/agent-secrets:*)"
+      "Bash(grep:*agent-secrets*)" "Bash(cp ~/.config/agent-secrets:*)"
       "Edit(~/.local/share/claude-accounts/*/.credentials.json)"
       "Bash(git config --global:*)"
       "Bash(sudo:*)" "Bash(nixos-rebuild:*)"
