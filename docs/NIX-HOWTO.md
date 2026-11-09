@@ -304,6 +304,36 @@ nix store optimise                                 # склеить одинак
 Автоочистка раз в неделю уже включена (`modules/nixos/nix-settings.nix`).
 После удаления старых версий откатиться на них уже нельзя.
 
+### После чистки не запускается ruby/bundle из mise
+
+Симптом: `ruby`/`bundle` (или `rspec`, `dev_spec.rb` и т.п.) не стартуют
+— «No such file or directory» у интерпретатора, хотя файл на месте. Так
+бывает и в VM агентов: она монтирует `~/.local/share/mise/installs`
+read-only, так что сломан сам Ruby хоста.
+
+Причина: mise компилирует Ruby локально (`MISE_RUBY_COMPILE`,
+`modules/home/mise.nix`), и gcc вшивает в RUNPATH бинарника пути
+`/nix/store/…-glibc-X/lib` (+ libxcrypt, gcc-lib). Для сборщика мусора
+Nix это просто текст в файле вне стора, а не ссылка — после
+`nix-collect-garbage`/обновления nixpkgs старая glibc удаляется и Ruby
+ломается. Проверка:
+```bash
+readelf -d ~/.local/share/mise/installs/ruby/X/bin/ruby | grep RUNPATH
+ls <путь-из-RUNPATH>      # нет такого каталога → это оно
+```
+Лечение (на хосте, не в VM), пара минут:
+```bash
+mise uninstall ruby@X && mise install ruby@X
+```
+Профилактика (кастомных GC-root скриптов намеренно нет): не чистить
+стор агрессивно — `--delete-older-than 14d`/`30d`, а не `-d`; старая
+glibc живёт, пока на неё ссылается любое поколение системы/профиль.
+Это снижает шанс поломки, но не исключает — после крупного обновления
+nixpkgs + очистки пересобрать Ruby всё равно может понадобиться.
+Для современных версий Ruby альтернатива — Ruby из nixpkgs через
+`devShell`/direnv (стор сам держит зависимости); для EOL-версий вроде
+2.5.1 в nixpkgs его нет.
+
 ## Секреты
 
 Пароли, ключи и токены **не кладутся в репозиторий** (он публичный): они в

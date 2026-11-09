@@ -66,6 +66,12 @@ mise use -g go@1.26.9    # глобально — пишет в ~/.config/mise/c
 для совсем старых версий (например Ruby 2.5.1), которым нужен другой
 GCC.
 
+Если после чистки стора (`nix-collect-garbage`) `ruby`/`bundle` перестали
+запускаться (в том числе в VM агента) — Ruby собран против удалённой
+glibc; лечится пересборкой `mise uninstall ruby@X && mise install
+ruby@X` на хосте. Подробности и профилактика — `NIX-HOWTO.md`, раздел
+«Освободить место».
+
 ## Docker / docker-compose
 
 Работает как обычно — `docker compose up`/`docker-compose up` в папке
@@ -303,3 +309,13 @@ Ghostty ставит `TERM=xterm-ghostty`, а на сервере такого t
 а если не вышло — `TERM` откатывается на `xterm-256color`. Применяется после
 `nixos-rebuild switch` в новых окнах Ghostty. Срочно, без пересборки:
 `TERM=xterm-256color ssh host`.
+
+### Как пользоваться корпоративным LiteLLM (opencode)?
+
+Нужны рабочий VPN (`nmcli connection up work`) и токен в
+`~/.config/agent-secrets/litellm-token` (README, «Секреты»). Дальше просто
+`opencode` — на хосте и в VM (`agent-vm shell opencode`), конфиг один
+(`modules/home/opencode.nix`, модель `glm-5.2`). В VM до шлюза доходит только
+`litellm.api.rnds.pro`; если там `403` от прокси — шлюз сменил адрес, правило в
+`agent-vm.nix` (`172.22.201.2`) нужно обновить. Проверка без агента:
+`curl -s https://litellm.api.rnds.pro/v1/models -H "x-litellm-api-key: $(cat ~/.config/agent-secrets/litellm-token)" | head -c 200`.

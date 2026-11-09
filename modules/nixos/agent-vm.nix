@@ -63,12 +63,19 @@ let
       listen = hostIp;
       listen_port = proxyPort;
     }];
-    outbounds = [{
-      type = "socks";
-      tag = "throne";
-      server = cfg.upstream.host;
-      server_port = cfg.upstream.port;
-    }];
+    outbounds = [
+      {
+        type = "socks";
+        tag = "throne";
+        server = cfg.upstream.host;
+        server_port = cfg.upstream.port;
+      }
+      # Only for the corporate LLM gateway exception below: straight out of
+      # this host process, so the connection follows the host routing table
+      # (OpenVPN tun0), not Throne's rules -- those are domain-based and
+      # Throne only sees an IP literal here.
+      { type = "direct"; tag = "direct"; }
+    ];
     route = {
       final = "throne";
       default_domain_resolver = "local";
@@ -76,6 +83,20 @@ let
         # IPv4 only: the guest has IPv6 switched off, and one address
         # family keeps the check below simple.
         { action = "resolve"; strategy = "ipv4_only"; }
+        # The ONE private destination the guest may reach: the corporate
+        # LiteLLM gateway (opencode, docs/AI-AGENTS.md). Name AND the
+        # resolved address AND port must all match, so a DNS change cannot
+        # open another VPN host to the VM; if devops moves the gateway, the
+        # address here has to follow (symptom: opencode in the VM gets 403
+        # from the proxy). Everything else private, including the Internal
+        # Gateway 172.22.203.136, stays rejected by the rules below.
+        {
+          domain = [ "litellm.api.rnds.pro" ];
+          ip_cidr = [ "172.22.201.2/32" ];
+          port = 443;
+          action = "route";
+          outbound = "direct";
+        }
         { ip_is_private = true; action = "reject"; }
         {
           ip_cidr = [
@@ -127,7 +148,17 @@ let
   # Host language runtimes (mise), read-only, like the sandbox mounts them.
   toolMounts = lib.optional cfg.miseInstalls { path = miseInstalls; readOnly = true; };
 
-  allMounts = projectMounts ++ claudeMounts ++ toolMounts;
+  # Secrets the VM may see: ONE directory, read-only, same path as on the
+  # host (opencode.json points into it, so the config is identical in both
+  # places). Anything outside it stays on the host. Only put files here that
+  # you accept to lose if the VM is compromised (docs/AGENT-VM.md, "Риски");
+  # today: the LiteLLM gateway token, shared with the host for now (asked
+  # 2026-11-09; a separate limited token for the VM is the better practice).
+  # A directory, not single files: virtiofs shares whole directories.
+  secretsDir = "${home}/.config/agent-secrets";
+  secretMounts = [{ path = secretsDir; readOnly = true; }];
+
+  allMounts = projectMounts ++ claudeMounts ++ toolMounts ++ secretMounts;
 
   # Review 2026-11-02 (C2): virtiofsd runs as ROOT on the host (supervisord
   # in microvm.nix) and, without translation, passes the guest's uid/gid

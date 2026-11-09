@@ -126,6 +126,9 @@ in
       ../modules/home/direnv.nix
       ../modules/home/mise.nix
       ../modules/home/calendar.nix
+      ../modules/home/android.nix
+      ../modules/home/opencode.nix
+      ../modules/home/glab.nix
     ];
     home.stateVersion = "24.05";
   };

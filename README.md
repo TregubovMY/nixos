@@ -44,6 +44,8 @@ bin/                   install-host, agent-vm, ai, claude-use, vm-ssh-on
 |---|---|---|
 | SSH-ключи и `~/.ssh/config` (Host-блоки, IdentityFile) | текст `~/.ssh/config` целиком + сами ключи | скопировать руками в `~/.ssh/`, `chmod 600` на приватные ключи |
 | Прокси (Throne, VLESS-Reality) | конфиг-строка/QR | импорт в приложении Throne — `docs/INSTALL.md` п.4 |
+| Токен LiteLLM (opencode, корпоративный шлюз) | `sk-...` от девопса | `mkdir -m 700 ~/.config/agent-secrets`, токен — в `~/.config/agent-secrets/litellm-token`, `chmod 600`. Папка видна в VM только на чтение — класть туда только то, что не жалко потерять при взломе VM |
+| Токен GitLab `br.rnds.pro` (только `read_api`, `read_repository`) | PAT | `glab auth login --hostname br.rnds.pro` (хост по умолчанию задаёт `GITLAB_HOST`) |
 | GPG-ключ (подпись коммитов) | экспорт ключа | `gpg --import`, см. `system-plan.md` §6 |
 | Логин в приватный docker-registry | `registry` + `username` + `password/token` | `docker login --compat-auth-file ~/.docker/config.json <registry>` и ввести логин/пароль из Bitwarden (`docker` уже алиас на `podman`, см. `modules/nixos/podman.nix`; `--compat-auth-file` пишет сразу в формате и по пути, которые ждёт `docker-compose`, а не в эфемерный `podman`-овский `auth.json` под `/run/user/…`, который чистится при каждом логауте/перезагрузке) |
 

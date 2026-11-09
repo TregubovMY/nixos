@@ -49,6 +49,10 @@
       # the account the same way.
       (callPackage ./packages/claude-accounts.nix { })
       opencode
+      # GitLab CLI for br.rnds.pro MRs/issues/pipelines (ai-public/local/
+      # gitlab.md); host is set by GITLAB_HOST in modules/home/glab.nix, the
+      # read-only PAT goes in with `glab auth login` (Bitwarden, README).
+      glab
       # Project-template tooling (llm-dev-template): OpenSpec CLI, and
       # lefthook + gitleaks for its pre-commit hooks -- so human commits on
       # the host pass the same guards as agent commits. (The sandbox has
