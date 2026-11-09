@@ -1,31 +1,33 @@
-# mise -- version manager for ruby/node/etc, versions come from each
-# project's .tool-versions, not hardcoded here (system-plan.md §5.3) --
-# the agent VM mounts its installs read-only (agentVm.miseInstalls).
+# mise -- менеджер версий для ruby/node и прочего, версии берутся из
+# .tool-versions каждого проекта, а не зашиты здесь (system-plan.md §5.3) --
+# VM агентов монтирует его установки только для чтения (agentVm.miseInstalls).
 { pkgs, lib, ... }:
 let
-  # mise's ruby-build backend compiles pinned Rubies from source (it only
-  # ships precompiled binaries for node/python/go, not ruby) -- on NixOS
-  # that needs a build toolchain and library headers that just aren't on
-  # a normal interactive PATH outside a nix-shell (no FHS /usr/include).
-  # Reproduced live 2026-10-18 (`mise install ruby@2.5.1` for an old,
-  # EOL Ruby the user actually needed): failed at `make -j 12` with
+  # Бэкенд ruby-build у mise компилирует закреплённые Ruby из исходников
+  # (предкомпилированные бинарники он поставляет только для node/python/go,
+  # не для ruby) -- на NixOS для этого нужны инструментарий сборки и
+  # заголовки библиотек, которых просто нет в обычном интерактивном PATH
+  # вне nix-shell (нет FHS /usr/include).
+  # Воспроизведено вживую 2026-10-18 (`mise install ruby@2.5.1` для старого,
+  # EOL Ruby, реально нужного пользователю): упало на `make -j 12` с
   # "make: command not found" -- `which make autoconf bison pkg-config
-  # m4` were all empty on this host even though `gcc` happened to be on
-  # PATH already (pulled in incidentally by modules/home/neovim.nix for
-  # treesitter, not something this module should rely on).
+  # m4` были пустыми на этом хосте, хотя `gcc` случайно уже был в PATH
+  # (притянут попутно modules/home/neovim.nix для treesitter, на что этот
+  # модуль полагаться не должен).
   #
-  # This is the exact same problem the former agent-sandbox (`agent-sandbox`
-  # branch, packages/agent-sandbox.nix) solved for its ruby-build -- list and reasoning
-  # copied from there (ruby-build wiki's suggested-build-environment,
+  # Это ровно та же проблема, которую бывшая agent-sandbox (ветка
+  # `agent-sandbox`, packages/agent-sandbox.nix) решала для своего
+  # ruby-build -- список и обоснование скопированы оттуда (рекомендуемое
+  # окружение сборки с вики ruby-build,
   # https://github.com/rbenv/ruby-build/wiki#suggested-build-environment,
-  # minus OpenSSL: ruby-build vendors/builds its own OpenSSL from source,
-  # confirmed again in this same reproduction -- it downloaded and tried
-  # to build openssl-1.1.1w). Declared fully here rather than assumed from
-  # other modules/system packages, even where something (gcc, patch, perl)
-  # already happens to be present some other way -- this module shouldn't
-  # silently depend on neovim.nix or system packages for something it
-  # needs itself; duplicate home.packages entries are harmless; nix dedups
-  # identical store paths.
+  # без OpenSSL: ruby-build сам подтягивает и собирает свой OpenSSL из
+  # исходников, подтверждено снова в этом же воспроизведении -- он скачал и
+  # попытался собрать openssl-1.1.1w). Объявлено здесь полностью, а не
+  # предположено из других модулей/системных пакетов, даже там, где что-то
+  # (gcc, patch, perl) уже случайно присутствует иным путём -- этот модуль
+  # не должен молча зависеть от neovim.nix или системных пакетов в том, что
+  # нужно ему самому; дубли записей в home.packages безвредны, nix
+  # дедуплицирует одинаковые store-пути.
   rubyBuildToolchain = with pkgs; [
     gcc
     gnumake
@@ -36,109 +38,114 @@ let
     gnum4
     perl
   ];
-  # Plain package names only pull in each package's default ("out") output
-  # -- the shared library, no headers. nixpkgs splits headers/pkg-config
-  # files into a separate "dev" output for these (same as the former agent-sandbox,
-  # confirmed via `nix eval .#legacyPackages.x86_64-linux.<pkg>.outputs`).
-  # Ruby's own ./configure links against readline/libyaml(Psych)/
-  # libffi(fiddle)/gdbm/ncurses and needs their headers at compile time.
-  # libxcrypt has no separate "dev" output (headers ship in "out" already).
+  # Простые имена пакетов подтягивают только вывод по умолчанию ("out") --
+  # разделяемую библиотеку, без заголовков. nixpkgs выносит заголовки/файлы
+  # pkg-config в отдельный вывод "dev" для них (так же, как в бывшей
+  # agent-sandbox, подтверждено через `nix eval .#legacyPackages.x86_64-linux.<pkg>.outputs`).
+  # ./configure самого Ruby линкуется с readline/libyaml(Psych)/
+  # libffi(fiddle)/gdbm/ncurses и нуждается в их заголовках при компиляции.
+  # У libxcrypt нет отдельного вывода "dev" (заголовки уже идут в "out").
   rubyBuildLibs = with pkgs; [ zlib readline libyaml libffi gdbm ncurses ];
 in
 {
-  # Gems install into the mise Ruby as usual (one shared dir per Ruby
-  # version, not per project); the agent VM sees them read-only through the
-  # mounted mise installs (agentVm.miseInstalls).
-  # NOT using programs.mise.globalConfig: it home-manager-symlinks
-  # ~/.config/mise/config.toml into /nix/store, read-only -- any later
-  # `mise use -g`/`mise install -g` (including this module's own
-  # bootstrap below) tries to write INTO that same file and fails with
-  # "Read-only file system" (reported live 2026-10-19,
-  # `mise use -g go@1.26.9`, then reproduced by the bootstrap itself on
-  # the next switch). Tried redirecting writes via a `write_targets`
-  # setting first (mise.jdx.dev/configuration.html describes it) --
-  # turned out not to exist in the installed mise 2026.10.3 at all
+  # Gems ставятся в mise Ruby как обычно (один общий каталог на версию
+  # Ruby, а не на проект); VM агентов видит их только для чтения через
+  # смонтированные установки mise (agentVm.miseInstalls).
+  # НЕ используем programs.mise.globalConfig: он делает симлинк
+  # ~/.config/mise/config.toml средствами home-manager в /nix/store, только
+  # для чтения -- любой последующий `mise use -g`/`mise install -g` (включая
+  # собственный bootstrap этого модуля ниже) пытается писать В этот же файл и
+  # падает с "Read-only file system" (сообщено вживую 2026-10-19,
+  # `mise use -g go@1.26.9`, затем воспроизведено самим bootstrap'ом при
+  # следующем switch). Сначала пробовали перенаправить записи настройкой
+  # `write_targets` (её описывает mise.jdx.dev/configuration.html) --
+  # оказалось, что в установленном mise 2026.10.3 её вовсе нет
   # ("unknown field in ~/.config/mise/config.toml: settings.write_targets",
-  # then the same Read-only error anyway since the real write still landed
-  # on the Nix-managed file) -- a stale/future-version doc claim, not
-  # verified against the actual binary before relying on it; don't repeat
-  # that mistake here. Simplest correct fix: don't manage config.toml
-  # through Nix/home-manager AT ALL, so mise owns that file completely
-  # and both `mise use -g` and this module's own bootstrap write to a
-  # plain, ordinary, writable file -- no split, no second file, no
-  # precedence to reason about.
+  # а потом всё равно та же ошибка Read-only, потому что настоящая запись
+  # всё равно попадала в файл под управлением Nix) -- устаревшее/относящееся
+  # к будущей версии утверждение документации, не сверенное с настоящим
+  # бинарём перед использованием; не повторять эту ошибку здесь. Простейшее
+  # корректное исправление: вообще не управлять config.toml через
+  # Nix/home-manager, чтобы mise целиком владел этим файлом, а и `mise use -g`,
+  # и bootstrap самого модуля писали в обычный, ничем не примечательный
+  # доступный на запись файл -- без раздвоения, без второго файла, без
+  # приоритетов, о которых надо рассуждать.
   programs.mise = {
     enable = true;
     enableZshIntegration = true;
   };
 
-  # mise defaults `all_compile` (its "always build from source instead of
-  # downloading upstream's precompiled binary" setting) to true
-  # specifically on NixOS/Alpine (mise.jdx.dev/configuration/
-  # settings.html -- called out there as deprecated behavior, mise
-  # 2027.8.0 drops this special case) -- presumably because on a plain
-  # NixOS, a downloaded precompiled binary just fails to execute (no
-  # /lib64/ld-linux-x86-64.so.2). That's no longer true here:
-  # modules/nixos/nix-ld.nix already makes precompiled, dynamically-linked
-  # binaries runnable system-wide. So mise's own NixOS special-case is now
-  # actively counterproductive -- it was defaulting to a slow source
-  # compile (needing a hand-declared build toolchain per language, see
-  # rubyBuildToolchain below) when a plain downloaded binary would just
-  # work. Reproduced live 2026-10-18: `mise install node@24.3.0` and
-  # `mise install python@3.14` both fell into source builds and failed on
-  # missing build tools (python/make not on PATH) before this was found.
-  # Ruby is NOT unaffected (corrected 2026-11-06): newer mise has a
-  # precompiled Ruby path too, so MISE_RUBY_COMPILE=true is set below to
-  # keep Ruby compiling from source -- see the comment there.
+  # mise по умолчанию ставит `all_compile` (его настройка «всегда собирать
+  # из исходников вместо скачивания предкомпилированного бинарника
+  # апстрима») в true именно на NixOS/Alpine (mise.jdx.dev/configuration/
+  # settings.html -- там это названо устаревшим поведением, mise
+  # 2027.8.0 уберёт этот особый случай) -- по-видимому, потому что на
+  # обычном NixOS скачанный предкомпилированный бинарь просто не
+  # запускается (нет /lib64/ld-linux-x86-64.so.2). Здесь это уже не так:
+  # modules/nixos/nix-ld.nix уже делает предкомпилированные динамически
+  # слинкованные бинари запускаемыми на уровне всей системы. Поэтому
+  # особый случай mise для NixOS теперь активно вредит -- по умолчанию
+  # он шёл на медленную компиляцию из исходников (требуя вручную
+  # объявленного инструментария сборки на каждый язык, см. rubyBuildToolchain
+  # ниже), когда обычный скачанный бинарь просто заработал бы.
+  # Воспроизведено вживую 2026-10-18: `mise install node@24.3.0` и
+  # `mise install python@3.14` оба падали в сборку из исходников и
+  # спотыкались о отсутствующие инструменты сборки (python/make нет в PATH)
+  # до того, как это обнаружили.
+  # Ruby НЕ остаётся в стороне (поправлено 2026-11-06): у нового mise есть
+  # путь с предкомпилированным Ruby, поэтому ниже задан MISE_RUBY_COMPILE=true,
+  # чтобы Ruby по-прежнему компилировался из исходников -- см. комментарий
+  # там.
   #
-  # Set via env var, not globalConfig.settings (see above, this is the
-  # replacement for that) -- confirmed live, `MISE_ALL_COMPILE=false mise
-  # settings get all_compile` reports `false`, so this one setting doesn't
-  # need a config file at all.
+  # Задаётся через переменную окружения, а не через globalConfig.settings
+  # (см. выше, это замена ему) -- подтверждено вживую, `MISE_ALL_COMPILE=false mise
+  # settings get all_compile` сообщает `false`, так что эта одна настройка
+  # вообще не нуждается в файле конфигурации.
 
   home.packages = rubyBuildToolchain ++ map (p: p.dev) rubyBuildLibs ++ [
     pkgs.libxcrypt
   ];
 
-  # Bootstrap go/node/python globally once, so a fresh install has them
-  # immediately instead of needing `mise use -g` by hand first (asked
-  # live 2026-10-19). "Stable" here: node's "lts" alias (its actual
-  # meaning of "stable" -- the bleeding-edge @latest train is a different,
-  # faster-moving thing for node specifically); go/python have no such
-  # split, @latest IS their stable release. Writes to the now-plain
-  # ~/.config/mise/config.toml (confirmed live: `mise use` resolves and
-  # installs, but writes the alias strings themselves to the TOML, not
-  # the resolved version -- so this stays "lts"/"latest", tracking
-  # upstream, not frozen to today's exact version).
+  # Один раз глобально поставить go/node/python, чтобы на свежей установке
+  # они были сразу, а не требовали сначала `mise use -g` вручную (просили
+  # вживую 2026-10-19). «Stable» здесь: алиас "lts" у node (его настоящий
+  # смысл «стабильной» -- ветка @latest на переднем крае это другая, более
+  # быстро меняющаяся вещь именно для node); у go/python такого разделения
+  # нет, @latest И ЕСТЬ их стабильный релиз. Пишет в теперь обычный
+  # ~/.config/mise/config.toml (подтверждено вживую: `mise use` разрешает и
+  # ставит, но записывает в TOML сами строки-алиасы, а не разрешённую
+  # версию -- так что остаётся "lts"/"latest", следуя за апстримом, а не
+  # замороженной на точную сегодняшнюю версию).
   #
-  # Still entryAfter "linkGeneration", even though config.toml is no
-  # longer a home-manager-linked file in THIS generation: on the machine
-  # this was found on, it still IS one from the previous (broken)
-  # generation -- cleanOldGen (part of the "linkGeneration" DAG step,
-  # confirmed in the real generated script: it calls cleanOldGen then
-  # linkNewGen) is what actually removes that stale symlink. Checking for
-  # the file's existence any earlier (e.g. at "writeBoundary", which runs
-  # before "linkGeneration") would see the not-yet-cleaned-up old symlink,
-  # skip the bootstrap, and leave no config.toml at all once cleanup
-  # catches up later in the same run.
+  # По-прежнему entryAfter "linkGeneration", хотя config.toml в ЭТОМ
+  # поколении больше не файл под управлением home-manager: на машине, где
+  # это нашли, он всё ещё ЕСТЬ таковой из предыдущего (сломанного)
+  # поколения -- cleanOldGen (часть шага DAG "linkGeneration", подтверждено
+  # в настоящем сгенерированном скрипте: он вызывает cleanOldGen, затем
+  # linkNewGen) -- то, что на деле убирает этот устаревший симлинк.
+  # Проверка существования файла раньше (например на "writeBoundary", который
+  # выполняется до "linkGeneration") увидела бы ещё не убранный старый
+  # симлинк, пропустила бы bootstrap и не оставила бы config.toml вовсе,
+  # когда очистка позже в том же запуске догонит.
   #
-  # Guarded by the file's own existence -- same idempotency discipline as
-  # shell.nix's codeDirs: runs once ever, so it never fights a version
-  # changed later by hand with `mise use -g`.
+  # Защищено существованием самого файла -- та же дисциплина идемпотентности,
+  # что у codeDirs в shell.nix: выполняется один раз за всё время, так что
+  # никогда не воюет с версией, позже изменённой вручную через `mise use -g`.
   home.activation.miseGlobalTools = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     if [ ! -e "$HOME/.config/mise/config.toml" ]; then
       run ${pkgs.mise}/bin/mise use --global -y node@lts go@latest python@latest
     fi
   '';
 
-  # Claude Code from npm (2026-10-21): the Nix package is immutable and
-  # lags npm (2.1.300 vs 2.1.306), while an npm install into a writable
-  # prefix updates itself (autoUpdatesChannel=latest, modules/nixos/packages/
-  # claude-accounts.nix). The `claude` wrapper prefers ~/.npm-global/bin/claude
-  # and falls back to the Nix package, so a failure here only leaves the
-  # older version. Node comes from mise (the bootstrap above), npm via
-  # `mise exec`. Idempotent: skipped once installed -- updates are Claude
-  # Code's own job after that. Never fails the switch (offline, mise down).
+  # Claude Code из npm (2026-10-21): пакет Nix неизменяем и отстаёт от npm
+  # (2.1.300 против 2.1.306), тогда как установка npm в доступный на запись
+  # префикс обновляется сама (autoUpdatesChannel=latest, modules/nixos/packages/
+  # claude-accounts.nix). Обёртка `claude` предпочитает ~/.npm-global/bin/claude
+  # и откатывается к пакету Nix, поэтому сбой здесь лишь оставляет более
+  # старую версию. Node берётся из mise (bootstrap выше), npm -- через
+  # `mise exec`. Идемпотентно: пропускается, когда уже установлено --
+  # обновления дальше -- забота самого Claude Code. Никогда не валит switch
+  # (нет сети, mise недоступен).
   home.activation.claudeCodeNpm = lib.hm.dag.entryAfter [ "miseGlobalTools" ] ''
     if [ ! -x "$HOME/.npm-global/bin/claude" ]; then
       run ${pkgs.mise}/bin/mise exec node@lts -- \
@@ -147,44 +154,46 @@ in
     fi
   '';
 
-  # Adding the libraries above to home.packages only gets their headers/
-  # .so/.pc files symlinked into the user's profile directory -- it does
-  # NOT make gcc/pkg-config look there. The nixpkgs gcc wrapper's search
-  # path is hardcoded at wrap time to its own declared inputs (glibc and
-  # its own headers), not to whatever home.packages happens to list; the
-  # fix (confirmed working in the former agent-sandbox entrypoint, same
-  # reasoning applies to a plain interactive shell) is pointing gcc/
-  # pkg-config at them explicitly via these standard env vars, which both
-  # tools search *in addition to* their hardcoded defaults. Nothing else
-  # in this repo sets these (checked), so a plain assignment is fine --
-  # no existing value to preserve.
+  # Добавление библиотек выше в home.packages лишь делает симлинки на их
+  # заголовки/.so/.pc в каталоге профиля пользователя -- это НЕ заставляет
+  # gcc/pkg-config искать там. Путь поиска обёртки gcc из nixpkgs жёстко
+  # задаётся при оборачивании по её собственным объявленным входам (glibc и
+  # её собственные заголовки), а не по тому, что случайно перечислено в
+  # home.packages; исправление (подтверждено рабочим в entrypoint бывшей
+  # agent-sandbox, то же обоснование годится для обычного интерактивного
+  # шелла) -- указать gcc/pkg-config на них явно через эти стандартные
+  # переменные окружения, которые оба инструмента ищут *в дополнение* к
+  # своим жёстко заданным умолчаниям. Больше ничто в этом репозитории их не
+  # задаёт (проверено), так что обычное присваивание подходит -- нет
+  # существующего значения, которое нужно сохранить.
   home.sessionVariables = {
-    # Host twin of the VM's ~/.npm-global (agent-vm.nix): every
-    # `npm install -g` -- including Claude Code's own self-update, which runs
-    # npm in the *current* prefix -- lands in ~/.npm-global, where the `claude`
-    # wrapper looks. Without it the updater installed claude into mise's node
-    # dir (2026-10-22), which is first in PATH, shadowed the wrapper and sent
-    # claude to the pre-accounts ~/.claude (login "lost"). Needs a re-login of
-    # the session to take effect.
+    # Хостовый двойник ~/.npm-global в VM (agent-vm.nix): каждый
+    # `npm install -g` -- включая самообновление самого Claude Code, который
+    # запускает npm в *текущем* префиксе -- попадает в ~/.npm-global, где
+    # ищет обёртка `claude`. Без этого апдейтер ставил claude в каталог node
+    # у mise (2026-10-22), который первый в PATH, перекрывал обёртку и
+    # отправлял claude в ~/.claude до введения аккаунтов (логин «пропадал»).
+    # Для вступления в силу нужен повторный вход в сессию.
     NPM_CONFIG_PREFIX = "$HOME/.npm-global";
     CPATH = lib.concatMapStringsSep ":" (p: "${p.dev}/include") rubyBuildLibs;
     LIBRARY_PATH = lib.concatMapStringsSep ":" (p: "${lib.getLib p}/lib") rubyBuildLibs;
     PKG_CONFIG_PATH = lib.concatMapStringsSep ":" (p: "${p.dev}/lib/pkgconfig") rubyBuildLibs;
     MISE_ALL_COMPILE = "false";
-    # Ruby is the exception to the line above (2026-11-06): mise 2026.10.x
-    # downloads a PRECOMPILED Ruby unless ruby.compile=true, and with
-    # all_compile=false that is what happens (`mise settings get
-    # ruby.compile` -> not set). That binary's RbConfig hardcodes
-    # MAKEDIRS=/bin/mkdir and INSTALL=/usr/bin/install -- paths that do not
-    # exist on NixOS -- so every `gem install` of a native-extension gem
-    # compiled fine and then died at the install step ("/bin/sh:
-    # /bin/mkdir: No such file or directory", make Error 127; reproduced
-    # with bigdecimal 3.3.1 via `bundle install`). Compiling Ruby locally
-    # makes ./configure record the real tool paths. Needs rubyBuildToolchain/
-    # rubyBuildLibs above (which is why they exist). Alternatives rejected:
-    # services.envfs (global /bin,/usr/bin; heavier system-wide change) and
-    # MAKEFLAGS overrides per project (works, but a per-project workaround).
-    # Existing precompiled Rubies must be reinstalled once:
+    # Ruby -- исключение из строки выше (2026-11-06): mise 2026.10.x скачивает
+    # ПРЕДКОМПИЛИРОВАННЫЙ Ruby, если не задано ruby.compile=true, а при
+    # all_compile=false происходит именно это (`mise settings get
+    # ruby.compile` -> не задано). RbConfig этого бинаря жёстко прошивает
+    # MAKEDIRS=/bin/mkdir и INSTALL=/usr/bin/install -- пути, которых нет
+    # на NixOS -- поэтому каждый `gem install` гема с нативным расширением
+    # нормально компилировался и затем падал на шаге установки ("/bin/sh:
+    # /bin/mkdir: No such file or directory", make Error 127; воспроизведено
+    # с bigdecimal 3.3.1 через `bundle install`). Локальная компиляция Ruby
+    # заставляет ./configure записать настоящие пути инструментов. Нужны
+    # rubyBuildToolchain/rubyBuildLibs выше (поэтому они и существуют).
+    # Отвергнутые альтернативы: services.envfs (глобальные /bin,/usr/bin;
+    # более тяжёлое изменение на уровне всей системы) и переопределения
+    # MAKEFLAGS по проектам (работает, но это обход на уровне проекта).
+    # Уже установленные предкомпилированные Ruby нужно переустановить один раз:
     #   mise uninstall ruby@X && mise install ruby@X
     MISE_RUBY_COMPILE = "true";
   };

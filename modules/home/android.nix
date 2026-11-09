@@ -1,21 +1,21 @@
-# Android SDK tools in PATH (asked live 2026-11-06, "как добавить в path
-# adb и т.п., установленные из Android Studio").
+# Инструменты Android SDK в PATH (просили вживую 2026-11-06, "как добавить в
+# path adb и т.п., установленные из Android Studio").
 #
-# SDK location: Android Studio (desktop-apps.nix) installs the SDK to
-# ~/Android/Sdk by default; the path is not managed by Nix, just referenced.
+# Расположение SDK: Android Studio (desktop-apps.nix) по умолчанию ставит SDK
+# в ~/Android/Sdk; путь не управляется Nix, на него лишь ссылаются.
 #
-# adb/fastboot come from nixpkgs (android-tools), NOT from the SDK's
-# platform-tools: Google's prebuilt adb is a generic dynamically-linked
-# Linux binary and does not run on NixOS in a plain shell (no
-# /lib64/ld-linux; Studio itself works only because nixpkgs wraps it in
-# an FHS env). The SDK's platform-tools dir is still added to PATH, but
-# *after* the nixpkgs one (home.packages lands in ~/.nix-profile/bin,
-# which precedes sessionPath entries), so `adb` resolves to the working
-# one while other platform-tools binaries stay reachable.
+# adb/fastboot берутся из nixpkgs (android-tools), а НЕ из platform-tools SDK:
+# готовый adb от Google -- обычный динамически слинкованный бинарь Linux и не
+# запускается на NixOS в простой оболочке (нет /lib64/ld-linux; сама Studio
+# работает только потому, что nixpkgs оборачивает её в окружение FHS).
+# Каталог platform-tools SDK всё равно добавлен в PATH, но *после* каталога из
+# nixpkgs (home.packages попадает в ~/.nix-profile/bin, который идёт раньше
+# записей sessionPath), так что `adb` разрешается в рабочий, а остальные
+# бинарники platform-tools остаются доступными.
 #
-# Caveat: emulator/sdkmanager from the SDK are the same kind of prebuilt
-# binaries; if they fail with "No such file or directory" in a terminal,
-# run them from Android Studio (FHS env) or enable programs.nix-ld.
+# Оговорка: emulator/sdkmanager из SDK -- такие же готовые бинарники; если в
+# терминале они падают с "No such file or directory", запускайте их из
+# Android Studio (окружение FHS) или включите programs.nix-ld.
 { pkgs, ... }:
 {
   home.packages = [ pkgs.android-tools ];

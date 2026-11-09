@@ -1,20 +1,21 @@
-# opencode config for the corporate LiteLLM gateway (litellm.api.rnds.pro).
-# Source: ai-public/LOCAL.md step 5 (the repo of the company's AI-access
-# instructions); only the provider block is taken, models: glm-5.2 only
-# (asked 2026-11-09), add new ones from `/models` / the gateway's /v1/models.
+# Конфиг opencode для корпоративного шлюза LiteLLM (litellm.api.rnds.pro).
+# Источник: ai-public/LOCAL.md, шаг 5 (репозиторий с инструкциями компании по
+# доступу к ИИ); взят только блок provider, модели: только glm-5.2
+# (просили 2026-11-09), новые добавлять из `/models` / /v1/models шлюза.
 #
-# The token is NOT in this file and not in the Nix store: opencode reads it
-# at start from a plain file via its `{file:...}` substitution (docs
-# "Config -> File references"), so no wrapper script and no env variable is
-# needed. The file is filled by hand from Bitwarden (README, «Секреты»):
+# Токена НЕТ в этом файле и нет в store Nix: opencode читает его при старте
+# из обычного файла через свою подстановку `{file:...}` (документация
+# "Config -> File references"), так что скрипт-обёртка и переменная окружения
+# не нужны. Файл заполняется вручную из Bitwarden (README, «Секреты»):
 #   mkdir -p -m 700 ~/.config/agent-secrets
-#   (paste the token) > ~/.config/agent-secrets/litellm-token ; chmod 600 it
-# Why this directory: it is the ONE secrets directory agent-vm mounts
-# read-only into the VM at the same path (agent-vm.nix, secretsDir), so the
-# same opencode.json works on the host and in the VM. Keep host-only secrets
-# elsewhere. One token for both for now (asked 2026-11-09).
+#   (вставить токен) > ~/.config/agent-secrets/litellm-token ; chmod 600 на него
+# Почему именно этот каталог: это ЕДИНСТВЕННЫЙ каталог секретов, который
+# agent-vm монтирует в VM только для чтения по тому же пути (agent-vm.nix,
+# secretsDir), поэтому один и тот же opencode.json работает и на хосте, и в
+# VM. Секреты только для хоста держите в другом месте. Пока один токен на
+# оба (просили 2026-11-09).
 #
-# Header name: the gateway wants `x-litellm-api-key`, not the usual
+# Имя заголовка: шлюзу нужен `x-litellm-api-key`, а не обычный
 # Authorization: Bearer (ai-public/LOCAL.md, "Если что-то не работает").
 { ... }:
 {

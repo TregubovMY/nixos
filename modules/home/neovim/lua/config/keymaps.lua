@@ -1,5 +1,7 @@
--- Vendored verbatim from LazyVim/starter -- intentionally empty
--- extension point, not a gap in this work (see design doc).
+-- Вендорено дословно из LazyVim/starter -- намеренно пустая точка
+-- расширения, а не пробел в этой работе (см. дизайн-документ).
+-- Остальные комментарии файла -- апстримные, оставлены на английском как
+-- есть, чтобы файл сверялся с starter без шума в диффе.
 -- Keymaps are automatically loaded on the VeryLazy event
 -- Default keymaps that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/keymaps.lua
 -- Add any additional keymaps here

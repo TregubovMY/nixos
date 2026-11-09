@@ -1,16 +1,17 @@
-# nix-ld: lets ordinary precompiled, dynamically-linked Linux binaries
-# run on NixOS despite there being no real FHS layout (no
-# /lib64/ld-linux-x86-64.so.2 by default -- NixOS ships an intentional
-# stub loader there instead, nixos/modules/config/stub-ld.nix, that fails
-# loudly on exactly this). Concretely fixes modules/home/mise.nix: mise's
-# node/python/go backends download upstream precompiled binaries by
-# default, which otherwise fail with "cannot execute: required file not
-# found" (missing ELF interpreter) -- confirmed live in the former
-# agent-sandbox container (now on the `agent-sandbox` branch), which had no
-# NixOS module system and needed the same fix hand-rolled. This is the upstream-maintained
-# module (nixos/modules/programs/nix-ld.nix), not a hand-rolled
-# workaround -- one flag, default library set already covers the common
-# cases (openssl/zlib/curl/glibc's own C++ runtime/...).
+# nix-ld: позволяет обычным предкомпилированным динамически слинкованным
+# бинарникам Linux запускаться на NixOS, несмотря на отсутствие настоящей
+# раскладки FHS (по умолчанию нет /lib64/ld-linux-x86-64.so.2 -- вместо него
+# NixOS кладёт туда намеренную заглушку-загрузчик, nixos/modules/config/stub-ld.nix,
+# которая громко падает именно в этом случае). Конкретно чинит
+# modules/home/mise.nix: бэкенды node/python/go у mise по умолчанию скачивают
+# предкомпилированные бинарники апстрима, которые иначе падают с "cannot
+# execute: required file not found" (отсутствует интерпретатор ELF) --
+# подтверждено вживую в бывшем контейнере agent-sandbox (теперь в ветке
+# `agent-sandbox`), у которого не было модульной системы NixOS и то же
+# исправление приходилось делать руками. Это поддерживаемый апстримом модуль
+# (nixos/modules/programs/nix-ld.nix), а не самодельный обходной путь --
+# один флаг, набор библиотек по умолчанию уже покрывает типичные случаи
+# (openssl/zlib/curl/собственная среда выполнения C++ у glibc/...).
 {
   programs.nix-ld.enable = true;
 }

@@ -1,16 +1,17 @@
-# Bruno (https://github.com/usebruno/bruno, MIT) -- API client.
-# nixpkgs ships 4.0.0, which rejects newer collections with "The collection
-# is not valid (neither bruno.json nor opencollection.yml found)":
-# opencollection.yml support came with a later upstream release. Hence the
-# latest upstream release here (2026-10-19: v4.2.1).
+# Bruno (https://github.com/usebruno/bruno, MIT) -- клиент API.
+# nixpkgs поставляет 4.0.0, который отвергает более новые коллекции с "The
+# collection is not valid (neither bruno.json nor opencollection.yml found)":
+# поддержка opencollection.yml появилась в более позднем релизе апстрима.
+# Отсюда здесь самый свежий релиз апстрима (2026-10-19: v4.2.1).
 #
-# Source: upstream's official x86_64 AppImage from GitHub Releases
-# (https://github.com/usebruno/bruno/releases/tag/v4.2.1). Building from
-# source was rejected: it's an Electron npm monorepo (nixpkgs builds it via
-# buildNpmPackage with a hand-maintained npmDepsHash), far heavier than
-# wrapping the prebuilt release; fallback if the AppImage stops working.
-# To update: bump version, take the new hash with
-#   nix store prefetch-file <AppImage url>
+# Источник: официальный AppImage x86_64 апстрима с GitHub Releases
+# (https://github.com/usebruno/bruno/releases/tag/v4.2.1). Сборка из
+# исходников отвергнута: это монорепозиторий npm на Electron (nixpkgs собирает
+# его через buildNpmPackage с поддерживаемым вручную npmDepsHash), куда
+# тяжелее, чем обернуть готовый релиз; запасной вариант, если AppImage
+# перестанет работать.
+# Для обновления: поднять версию, взять новый хэш командой
+#   nix store prefetch-file <URL AppImage>
 { lib, appimageTools, fetchurl }:
 
 let
@@ -26,10 +27,10 @@ in
 appimageTools.wrapType2 {
   inherit pname version src;
 
-  # wrapType2 installs only bin/bruno; without a .desktop file the launcher
-  # search (app menu) can't find the app. Take the entry and icons from the
-  # extracted AppImage; its Exec (`AppRun --no-sandbox`) is replaced with
-  # the wrapper, which already runs inside bwrap/FHS.
+  # wrapType2 ставит только bin/bruno; без файла .desktop поиск лаунчера
+  # (меню приложений) не находит приложение. Запись и иконки берутся из
+  # распакованного AppImage; его Exec (`AppRun --no-sandbox`) заменяется
+  # обёрткой, которая уже работает внутри bwrap/FHS.
   extraInstallCommands = ''
     install -Dm444 ${contents}/bruno.desktop $out/share/applications/bruno.desktop
     substituteInPlace $out/share/applications/bruno.desktop \

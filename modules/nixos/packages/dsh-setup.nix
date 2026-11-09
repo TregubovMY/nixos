@@ -1,8 +1,8 @@
-# dsh-setup: one command to install dsh and its plugins into a dsh profile
-# (npm -g, then `dsh plugin --profile web add <spec>` for each line of the
-# pinned lists in ./dsh-plugins: core, extra, claude-sdk). Used by the agent
-# VM (agent-vm.nix), so the pinned dsh version and the plugin handling live
-# in one place.
+# dsh-setup: одна команда, чтобы поставить dsh и его плагины в профиль dsh
+# (npm -g, затем `dsh plugin --profile web add <spec>` для каждой строки
+# закреплённых списков в ./dsh-plugins: core, extra, claude-sdk). Используется
+# VM агентов (agent-vm.nix), так что закреплённая версия dsh и обработка
+# плагинов живут в одном месте.
 { writeShellApplication }:
 writeShellApplication {
   name = "dsh-setup";

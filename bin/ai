@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# ai -- start claude-code in the right place with one command.
+# ai -- запустить claude-code в нужном месте одной командой.
 #
-#   ai [claude args...]      directly on the host, in this folder
-#   ai --vm      [args...]   in the agent microVM (agent-vm: own Docker, internet only), in this folder;
-#                            the folder must be in agentVm.mounts
-#   ai --account NAME ...    run this one invocation under Claude account NAME (claude-use)
+#   ai [аргументы claude...]   прямо на хосте, в этой папке
+#   ai --vm      [аргументы...] в microVM агентов (agent-vm: свой Docker, только интернет), в этой папке;
+#                              папка должна быть в agentVm.mounts
+#   ai --account ИМЯ ...       запустить этот один вызов под аккаунтом Claude ИМЯ (claude-use)
 #
-# Sessions are the same wherever it runs: claude-code keys transcripts by
-# working directory, the VM mounts projects at their host paths, and all
-# accounts share one projects/ tree (bin/claude-use). So `ai` in a folder and
-# later `ai --vm` there see the same conversations (`ai --continue`).
-# (agent-sandbox modes --sandbox/auto moved to the `agent-sandbox` branch, 2026-11-02.)
+# Сессии одинаковы, где бы он ни запускался: claude-code привязывает
+# транскрипты к рабочему каталогу, VM монтирует проекты по их путям на хосте,
+# а все аккаунты делят одно дерево projects/ (bin/claude-use). Поэтому `ai` в
+# папке и позже `ai --vm` там видят одни и те же беседы (`ai --continue`).
+# (режимы agent-sandbox --sandbox/auto переехали в ветку `agent-sandbox`, 2026-11-02.)
 #
-# Our options must come first; everything after them goes to claude verbatim.
-# Long options only on purpose: claude has many short ones (-c, -p, -r, ...).
+# Наши опции должны идти первыми; всё после них уходит в claude дословно.
+# Только длинные опции намеренно: у claude много коротких (-c, -p, -r, ...).
 set -euo pipefail
 
 where=host
@@ -41,16 +41,18 @@ env_args=()
 
 case "$where" in
   host)
-    # The wrapper by absolute path, not whatever `claude` PATH finds first:
-    # mise puts a node's bin dir ahead of it, and a claude-code that landed
-    # there (Claude Code's self-update installs into the node it runs under,
-    # 2026-10-22) has no CLAUDE_CONFIG_DIR -> pre-accounts ~/.claude -> login.
-    # AI_CLAUDE overrides the path (tests/ai-test.sh has no /run/current-system).
+    # Обёртка по абсолютному пути, а не то, что первым найдёт `claude` в PATH:
+    # mise ставит каталог bin от node перед ней, а claude-code, оказавшийся
+    # там (самообновление Claude Code ставит в тот node, под которым
+    # запущено, 2026-10-22), не имеет CLAUDE_CONFIG_DIR -> ~/.claude до
+    # введения аккаунтов -> логин.
+    # AI_CLAUDE переопределяет путь (в tests/ai-test.sh нет /run/current-system).
     exec "${env_args[@]}" "${AI_CLAUDE:-/run/current-system/sw/bin/claude}" "$@"
     ;;
   vm)
-    # --account goes as agent-vm's own option: the remote side reads
-    # CLAUDE_ACCOUNT from the command line it builds, not from this env.
+    # --account передаётся как собственная опция agent-vm: удалённая сторона
+    # читает CLAUDE_ACCOUNT из командной строки, которую он собирает, а не из
+    # этого окружения.
     if [ -n "$account" ]; then exec agent-vm claude --account "$account" "$@"; fi
     exec agent-vm claude "$@"
     ;;

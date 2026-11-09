@@ -1,20 +1,20 @@
-# Parameterized disko disk layout: GPT -> ESP -> two LUKS2 containers
-# (root: btrfs with root/home/nix subvolumes; swap: a dedicated partition,
-# NOT a btrfs subvolume swapfile). Full rationale for the two-container
-# split (vs. swap-as-subvolume) and the resumeDevice mechanism below:
-# docs/superpowers/specs/2026-08-08-disk-boot-foundation-design.md
-# "Disk Architecture" and "Hibernate" sections. Short version: a btrfs
-# swapfile's hibernate-resume behavior has a real history of breaking
-# under boot.initrd.systemd.enable (nixpkgs issue #213122); a dedicated
-# LUKS-wrapped swap partition with disko's own `resumeDevice = true` flag
-# sidesteps that whole bug class.
+# Параметризованная раскладка диска disko: GPT -> ESP -> два контейнера LUKS2
+# (root: btrfs с подтомами root/home/nix; swap: отдельный раздел, а НЕ
+# swap-файл в подтоме btrfs). Полное обоснование разделения на два
+# контейнера (против swap как подтома) и механизма resumeDevice ниже:
+# docs/superpowers/specs/2026-08-08-disk-boot-foundation-design.md,
+# разделы "Disk Architecture" и "Hibernate". Коротко: у восстановления
+# после гибернации из swap-файла на btrfs реально есть история поломок при
+# boot.initrd.systemd.enable (проблема nixpkgs #213122); отдельный раздел
+# swap в обёртке LUKS с собственным флагом disko `resumeDevice = true`
+# обходит весь этот класс ошибок.
 #
-# `device` and `swapSize` are parameters (not hardcoded) so the exact same
-# module is reused by the disko VM check (disko-luks-btrfs-test.nix,
-# device = "/dev/vda", small swap) and the real hosts/mimir/ (device
-# passed at install time by bin/install-host, swapSize = "34G" to match the old
-# .trash/disko.nix's number — adjust if mimir's actual RAM differs, since
-# hibernate needs swap >= RAM).
+# `device` и `swapSize` — параметры (а не зашитые значения), чтобы один и
+# тот же модуль использовали и VM-проверка disko (disko-luks-btrfs-test.nix,
+# device = "/dev/vda", маленький swap), и настоящий hosts/mimir/ (device
+# передаётся при установке через bin/install-host, swapSize = "34G" под
+# число из старого .trash/disko.nix — поправить, если реальный объём RAM у
+# mimir другой, ведь для гибернации нужно swap >= RAM).
 { device, swapSize ? "34G" }:
 {
   disko.devices = {
@@ -25,13 +25,14 @@
         content = {
           type = "gpt";
           partitions = {
-            # Explicit `priority` on every partition (not relying on
-            # attribute-name sort order) per disko's own migration docs
-            # (docs/table-to-gpt.md): the new `type = "gpt"` layout uses
-            # `priority` to determine the actual partition number/order,
-            # not declaration order or key name. cryptswap gets a fixed
-            # size and priority 2 so it's carved out BEFORE cryptroot
-            # claims the rest via `size = "100%"` at priority 3.
+            # Явный `priority` у каждого раздела (не полагаясь на порядок
+            # сортировки имён атрибутов) по собственной документации disko
+            # по миграции (docs/table-to-gpt.md): новая раскладка
+            # `type = "gpt"` использует `priority`, чтобы определить
+            # реальный номер/порядок раздела, а не порядок объявления или имя
+            # ключа. cryptswap получает фиксированный размер и priority 2,
+            # чтобы быть выделенным ДО того, как cryptroot займёт остаток
+            # через `size = "100%"` с priority 3.
             ESP = {
               priority = 1;
               size = "1024M";
@@ -49,39 +50,42 @@
               content = {
                 type = "luks";
                 name = "cryptswap";
-                # allowDiscards = true lets TRIM pass through dm-crypt to
-                # the underlying SSD instead of being blocked (dm-crypt's
-                # default). Good for SSD wear-levelling/performance, but a
-                # real, stated tradeoff: cryptsetup's own man page
-                # (cryptsetup-open(8), --allow-discards) warns it lets
-                # anyone with access to the raw encrypted device observe
-                # which blocks are in-use vs. trimmed-as-free, i.e. leaks
-                # rough occupancy/usage patterns of the plaintext data
-                # despite the disk being "encrypted". Accepted here because
-                # this is a personal SSD-backed laptop, not a
-                # high-threat-model device. Also applies at *every* boot,
-                # not just at disko format time — disko threads this
-                # straight into `boot.initrd.luks.devices.<name>.allowDiscards`
-                # (see disko's lib/types/luks.nix `_config`), so it's a
-                # standing runtime property of the booted system, not a
-                # one-off formatting flag.
+                # allowDiscards = true позволяет TRIM проходить через dm-crypt
+                # к нижележащему SSD, а не блокироваться (как по умолчанию в
+                # dm-crypt). Хорошо для износа/производительности SSD, но
+                # это реальный, заявленный компромисс: man-страница самого
+                # cryptsetup (cryptsetup-open(8), --allow-discards)
+                # предупреждает, что любой с доступом к сырому
+                # зашифрованному устройству может видеть, какие блоки
+                # заняты, а какие обрезаны как свободные, то есть
+                # раскрывается примерная занятость/шаблон использования
+                # открытых данных, несмотря на «зашифрованный» диск. Принято
+                # здесь, потому что это личный ноутбук на SSD, а не
+                # устройство с высокой моделью угроз. Действует также при
+                # *каждой* загрузке, а не только при форматировании disko --
+                # disko передаёт это прямо в
+                # `boot.initrd.luks.devices.<имя>.allowDiscards` (см. `_config`
+                # в lib/types/luks.nix у disko), так что это постоянное
+                # свойство загруженной системы во время работы, а не
+                # разовый флаг форматирования.
                 settings.allowDiscards = true;
-                # No settings.keyFile and no randomEncryption: this must be
-                # a fixed-passphrase LUKS container, not disko's random-key
-                # swap encryption — randomEncryption makes hibernation
-                # impossible outright (confirmed via disko issue #604 and
-                # the NixOS wiki's Swap page: the key doesn't survive a
-                # reboot, so a hibernate image written under one random key
-                # can never be read back). Interactive passphrase prompt by
-                # default (no passwordFile set here) — real install must
-                # use the SAME passphrase as cryptroot below, see
-                # docs/superpowers/plans/2026-08-08-disk-boot-foundation.md's
-                # Global Constraints.
+                # Ни settings.keyFile, ни randomEncryption: это должен быть
+                # контейнер LUKS с фиксированной парольной фразой, а не
+                # шифрование swap со случайным ключом от disko --
+                # randomEncryption делает гибернацию просто невозможной
+                # (подтверждено проблемой disko #604 и страницей Swap на вики
+                # NixOS: ключ не переживает перезагрузку, поэтому образ
+                # гибернации, записанный под одним случайным ключом, никогда
+                # нельзя прочитать обратно). По умолчанию интерактивный запрос
+                # парольной фразы (passwordFile здесь не задан) -- при
+                # настоящей установке нужно использовать ТУ ЖЕ парольную
+                # фразу, что и у cryptroot ниже, см. Global Constraints в
+                # docs/superpowers/plans/2026-08-08-disk-boot-foundation.md.
                 content = {
                   type = "swap";
-                  resumeDevice = true; # disko's own flag: sets
-                    # boot.resumeDevice to this (decrypted, mapped) device
-                    # declaratively — see disko's lib/types/swap.nix.
+                  resumeDevice = true; # собственный флаг disko: задаёт
+                    # boot.resumeDevice этим (расшифрованным, отображённым)
+                    # устройством декларативно — см. lib/types/swap.nix у disko.
                 };
               };
             };
@@ -91,14 +95,15 @@
               content = {
                 type = "luks";
                 name = "cryptroot";
-                # Same allowDiscards tradeoff as cryptswap above (SSD
-                # wear/perf vs. leaking used-vs-free block patterns to
-                # anyone with raw device access, per cryptsetup(8); also
-                # a standing per-boot property via
-                # boot.initrd.luks.devices.cryptroot.allowDiscards, not
-                # just a format-time flag) — see the comment there for the
-                # full rationale, not repeated here to avoid drift between
-                # two copies of the same explanation.
+                # Тот же компромисс allowDiscards, что и у cryptswap выше
+                # (износ/производительность SSD против раскрытия шаблонов
+                # занятых и свободных блоков любому с доступом к сырому
+                # устройству, по cryptsetup(8); а также постоянное свойство
+                # при каждой загрузке через
+                # boot.initrd.luks.devices.cryptroot.allowDiscards, а не
+                # только флаг на момент форматирования) -- полное
+                # обоснование в комментарии там, здесь не повторяется, чтобы
+                # две копии одного и того же объяснения не расходились.
                 settings.allowDiscards = true;
                 content = {
                   type = "btrfs";

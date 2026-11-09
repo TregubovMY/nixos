@@ -1,10 +1,10 @@
-# Optional dsh plugins: `dsh-setup extra`. Same pinning rules as core.txt.
-# Peer ranges checked against dsh 0.2.0-rc.2 on 2026-10-06.
+# Необязательные плагины dsh: `dsh-setup extra`. Те же правила закрепления, что у core.txt.
+# Диапазоны peer проверены против dsh 0.2.0-rc.2 2026-10-06.
 
-@nanmicoder/dsh-agent-teams@0.1.22    # teams of agents: plan -> execute -> review (~56k npm downloads/month)
-dsh-auto-review@0.12.15               # a second model reviews the agent's approval requests (read-only)
-@michengai/dsh-skills-manager@1.1.10  # load and manage Agent Skills from the UI (~144k downloads/month)
-dsh-plugin-model-proxy@0.1.6          # per-model proxy routing (http/https/socks5) -- e.g. DeepSeek via a proxy, the rest direct
+@nanmicoder/dsh-agent-teams@0.1.22    # команды агентов: план -> выполнение -> ревью (~56k скачиваний npm в месяц)
+dsh-auto-review@0.12.15               # вторая модель ревьюит запросы агента на одобрение (только чтение)
+@michengai/dsh-skills-manager@1.1.10  # загрузка и управление Agent Skills из интерфейса (~144k скачиваний в месяц)
+dsh-plugin-model-proxy@0.1.6          # маршрутизация прокси по моделям (http/https/socks5) -- например DeepSeek через прокси, остальное напрямую
 
-# NOT listed: dsh-maze (execution timeline) -- its peer range is
-# ">=0.1.2-alpha.1 <0.2.0", which excludes 0.2.0-rc.2.
+# НЕ перечислен: dsh-maze (временная шкала выполнения) -- его диапазон peer
+# ">=0.1.2-alpha.1 <0.2.0" исключает 0.2.0-rc.2.

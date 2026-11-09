@@ -1,31 +1,34 @@
-# Shortcuts for the dev cycle documented in CLAUDE.md ("Makefile-шорткаты
-# (если есть/нужно завести)") -- kept simple and obviously named, per
-# that section's own instruction. HOST selects which
-# nixosConfigurations.<HOST> a target applies to, e.g.:
+# Шорткаты для цикла разработки, описанного в CLAUDE.md ("Makefile-шорткаты
+# (если есть/нужно завести)") -- простые и с очевидными именами, по
+# собственному указанию того раздела. HOST выбирает, к какому
+# nixosConfigurations.<HOST> относится цель, например:
 #   make dry HOST=mimir
 #
-# dry/vm use nixos-rebuild, which isn't on PATH in the dev sandbox this
-# repo was largely built in (see CLAUDE.md) -- these two targets are for
-# a real NixOS machine, where nixos-rebuild is standard.
+# dry/vm используют nixos-rebuild, которого нет в PATH в песочнице
+# разработки, где этот репозиторий в основном и строился (см. CLAUDE.md) --
+# эти две цели рассчитаны на настоящую машину NixOS, где nixos-rebuild
+# стандартен.
 SYSTEM := x86_64-linux
 
-# Throne's local mixed SOCKS+HTTP listener (inbound_socks_port in its own
-# ~/.config/Throne/config/throne.db) -- the one some fetchurl-based
-# packages need to get past sanctions-geoblocking (RubyMine's
-# download.jetbrains.com, see docs/NIX-HOWTO.md "Собрать пакет, который
-# блокируют без прокси"). A plain `/dev/tcp` probe (bash-only, hence
-# `bash -c` -- make's default $(SHELL) on NixOS is dash, which doesn't
-# have it) decides per-run whether to pass it through NIX_CONFIG's
-# impure-env, instead of either hardcoding it always-on (breaks every
-# OTHER fixed-output fetch with connection-refused whenever Throne isn't
-# running) or requiring it typed out by hand every time (found live
-# 2026-10-19, user asked for exactly this instead of either extreme).
-# configurable-impure-env (review 2026-11-02): without this experimental
-# feature nix IGNORES impure-env ("Ignoring setting 'impure-env' because
-# experimental feature ... is not enabled"), so the proxy never applied.
-# No nix.conf trusted-users change needed for impure-env to apply here:
-# `root` already is one by Nix's own default, and these two targets
-# already run through `sudo`.
+# Локальный смешанный слушатель SOCKS+HTTP у Throne (inbound_socks_port в его
+# собственном ~/.config/Throne/config/throne.db) -- тот, который нужен
+# некоторым пакетам на основе fetchurl, чтобы пройти геоблокировку по санкциям
+# (download.jetbrains.com у RubyMine, см. docs/NIX-HOWTO.md "Собрать пакет,
+# который блокируют без прокси"). Простая проба `/dev/tcp` (только bash,
+# поэтому `bash -c` -- $(SHELL) в make по умолчанию на NixOS это dash, у
+# которого её нет) на каждом запуске решает, передавать ли его через
+# impure-env в NIX_CONFIG, вместо того чтобы либо зашить его включённым
+# всегда (ломает каждую ДРУГУЮ загрузку с фиксированным выводом с
+# connection-refused, когда Throne не запущен), либо требовать набирать его
+# руками каждый раз (найдено вживую 2026-10-19, пользователь просил именно
+# это вместо любой из крайностей).
+# configurable-impure-env (ревью 2026-11-02): без этой экспериментальной
+# возможности nix ИГНОРИРУЕТ impure-env ("Ignoring setting 'impure-env'
+# because experimental feature ... is not enabled"), так что прокси никогда
+# не применялся.
+# Менять trusted-users в nix.conf, чтобы impure-env здесь применялся, не
+# нужно: `root` уже входит в них по умолчанию самого Nix, а эти две цели и
+# так запускаются через `sudo`.
 PROXY_PORT := 2080
 define with_proxy_if_up
 	@if bash -c 'exec 3<>/dev/tcp/127.0.0.1/$(PROXY_PORT)' 2>/dev/null; then \
@@ -58,8 +61,8 @@ switch:
 disko-test:
 	nix build .#checks.$(SYSTEM).disko-luks-btrfs -L
 
-# bin/ai test with fakes (seconds) -- same script the `scripts` flake
-# check runs, minus shellcheck.
+# Тест bin/ai с заглушками (секунды) -- тот же скрипт, что запускает
+# flake-проверка `scripts`, без shellcheck.
 .PHONY: test
 test:
 	bash tests/ai-test.sh

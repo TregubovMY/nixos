@@ -1,19 +1,21 @@
-# yazi: terminal file manager (asked for 2026-10-06, next to the GUI one,
-# Nautilus in modules/nixos/desktop-apps.nix). The most popular terminal
-# file manager on Arch by pkgstats (20% of ~32k systems; ranger 11%,
-# nnn 5%). Fast, vim-style keys, previews of images/PDF/video/archives --
-# ghostty speaks the kitty graphics protocol yazi uses for images.
+# yazi: терминальный файловый менеджер (просили 2026-10-06, рядом с
+# графическим, Nautilus в modules/nixos/desktop-apps.nix). Самый популярный
+# терминальный файловый менеджер на Arch по pkgstats (20% из ~32k систем;
+# ranger 11%, nnn 5%). Быстрый, клавиши в стиле vim, предпросмотр
+# изображений/PDF/видео/архивов -- ghostty понимает протокол графики kitty,
+# который yazi использует для изображений.
 #
-# Start it with `y`, not `yazi`: the wrapper changes the shell's directory
-# to where you were in yazi when you quit (q); plain `yazi` can't do that
-# (a child process can't `cd` its parent). The wrapper name is set
-# explicitly: home-manager's default depends on home.stateVersion ("ys"
-# below 26.05) and warns when it is left implicit.
+# Запускайте его как `y`, а не `yazi`: обёртка меняет каталог оболочки на тот,
+# где вы были в yazi, когда вышли (q); голый `yazi` этого не умеет (дочерний
+# процесс не может сделать `cd` у родителя). Имя обёртки задано явно: умолчание
+# home-manager зависит от home.stateVersion ("ys" ниже 26.05) и выдаёт
+# предупреждение, когда оно остаётся неявным.
 #
-# Preview helpers (ffmpeg, poppler, 7zip, jq, fd, ripgrep, fzf, zoxide,
-# imagemagick) come with nixpkgs' yazi wrapper itself, not listed here.
-# No settings/keymap invented: upstream defaults first, tune by use
-# (same "no fabricated preferences" rule as zellij.nix).
+# Помощники предпросмотра (ffmpeg, poppler, 7zip, jq, fd, ripgrep, fzf, zoxide,
+# imagemagick) поставляются самой обёрткой yazi из nixpkgs, здесь не перечислены.
+# Никаких выдуманных settings/keymap: сначала умолчания апстрима, подстройка
+# по ходу использования (то же правило «никаких выдуманных предпочтений», что
+# в zellij.nix).
 { ... }:
 {
   programs.yazi = {

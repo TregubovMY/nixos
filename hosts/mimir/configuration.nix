@@ -1,6 +1,6 @@
-# Machine "mimir" (the laptop). Everything shared lives in ../common.nix;
-# this file only names the machine. Its hardware report, ./facter.json, is
-# written by bin/install-host on the machine itself and committed.
+# Машина "mimir" (ноутбук). Всё общее лежит в ../common.nix;
+# этот файл только даёт имя машине. Её отчёт о железе, ./facter.json, пишет
+# bin/install-host на самой машине, и он коммитится.
 {
   imports = [ ../common.nix ];
   networking.hostName = "mimir";

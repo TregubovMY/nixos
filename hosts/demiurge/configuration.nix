@@ -1,20 +1,20 @@
-# Machine "demiurge". Everything shared lives in ../common.nix; this file only
-# names the machine. Its hardware report, ./facter.json, is written by
-# bin/install-host on the machine itself and committed.
+# Машина "demiurge". Всё общее лежит в ../common.nix; этот файл только даёт
+# имя машине. Её отчёт о железе, ./facter.json, пишет bin/install-host на самой
+# машине, и он коммитится.
 {
   imports = [ ../common.nix ];
   networking.hostName = "demiurge";
 
-  # Throne (the proxy) is already configured and running on this specific
-  # host -- see hosts/common.nix's own comment for why this can't be the
-  # shared default (breaks a fresh install's first build on any OTHER
-  # host, before ITS Throne exists yet).
+  # Throne (прокси) на этом конкретном хосте уже настроен и работает -- см.
+  # собственный комментарий в hosts/common.nix о том, почему это не может быть
+  # общим значением по умолчанию (ломает первую сборку свежей установки на
+  # любом ДРУГОМ хосте, до того как там появится ЕГО Throne).
   desktopApps.rubymine.enable = true;
 
-  # The agent VM (modules/nixos/agent-vm.nix) sees exactly these host
-  # folders, at the same paths (they were the folders of the old
-  # agent-sandbox groups my/work-rnds). A read-write mount is a channel back
-  # to the host (planted .git/hooks, .envrc...): see the option's text.
+  # VM агентов (modules/nixos/agent-vm.nix) видит ровно эти папки хоста, по
+  # тем же путям (это были папки групп my/work-rnds старой agent-sandbox).
+  # Монтирование на запись -- это канал обратно на хост (подложенные
+  # .git/hooks, .envrc...): см. текст опции.
   agentVm = {
     mounts = [
       { path = "/home/max/code/my"; }
@@ -23,8 +23,9 @@
       { path = "/home/max/code/work/rnds"; }
     ];
     claudeAccounts = [ "personal" "work" ];
-    # kandev puts its task worktrees here, so they are visible on the host
-    # (inside the rw mount of ~/code/work/rnds; not a git repository itself).
+    # kandev кладёт сюда worktree'ы своих задач, чтобы они были видны на хосте
+    # (внутри монтирования на запись ~/code/work/rnds; сама по себе не
+    # репозиторий git).
     kandevTasksDir = "/home/max/code/work/rnds/.worktrees";
   };
 }

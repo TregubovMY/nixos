@@ -1,23 +1,24 @@
-# kandev (https://github.com/kdlbs/kandev, AGPL-3.0) -- agent kanban board.
-# Not in nixpkgs. Packaged here so it is just another tool inside the
-# agent VM (agent-vm.nix; earlier inside agent-sandbox, now on the
-# `agent-sandbox` branch), replacing the separate kandev-sandbox container
-# that ran upstream's Docker image.
+# kandev (https://github.com/kdlbs/kandev, AGPL-3.0) -- канбан-доска агентов.
+# Нет в nixpkgs. Упакован здесь, чтобы быть просто ещё одним инструментом
+# внутри VM агентов (agent-vm.nix; раньше внутри agent-sandbox, теперь в ветке
+# `agent-sandbox`), заменяя отдельный контейнер kandev-sandbox, в котором
+# запускался Docker-образ апстрима.
 #
-# Source: upstream's prebuilt npm runtime bundle @kdlbs/runtime-linux-x64,
-# version 0.98.0; the hash is the registry's own `dist.integrity`
-# (https://registry.npmjs.org/@kdlbs/runtime-linux-x64/0.98.0). The `kandev`
-# npm wrapper does nothing but run <bundle>/bin/kandev with
-# KANDEV_BUNDLE_DIR set, so the wrapper below does that directly, no Node.
-# Built from source would need Go 1.26 + Node 24 + pnpm and embeds the web
-# UI at build time -- fallback if this binary stops being acceptable.
+# Источник: готовый npm-бандл рантайма апстрима @kdlbs/runtime-linux-x64,
+# версия 0.98.0; хэш -- собственный `dist.integrity` реестра
+# (https://registry.npmjs.org/@kdlbs/runtime-linux-x64/0.98.0). npm-обёртка
+# `kandev` ничего не делает, кроме запуска <бандл>/bin/kandev с заданным
+# KANDEV_BUNDLE_DIR, поэтому обёртка ниже делает именно это напрямую, без
+# Node. Сборка из исходников потребовала бы Go 1.26 + Node 24 + pnpm и
+# встраивает веб-интерфейс во время сборки -- запасной вариант, если этот
+# бинарь перестанет устраивать.
 #
-# All bin/agentctl* helpers stay, including darwin/arm64 ones: kandev
-# validates every platform helper at startup (it copies them into
-# executors) and refused to start when they were trimmed (earlier WIP).
+# Все помощники bin/agentctl* остаются, включая darwin/arm64: kandev проверяет
+# каждый платформенный помощник при старте (копирует их в исполнители) и
+# отказывался запускаться, когда их урезали (ранний WIP).
 #
-# KANDEV_NO_BROWSER: never try to open a browser from inside the sandbox.
-# To update: bump version, take the new `dist.integrity` from the registry.
+# KANDEV_NO_BROWSER: никогда не пытаться открыть браузер изнутри песочницы.
+# Для обновления: поднять версию, взять новый `dist.integrity` из реестра.
 {
   lib,
   stdenv,
@@ -35,15 +36,15 @@ stdenv.mkDerivation rec {
     hash = "sha512-ajkxZm2EA0xJO0SvTkksKunu6PFkp6TxeCrt85EBwivm584ZS09nb0V8hbD12E0lZomla1f834Kj9y5h+mQo2g==";
   };
 
-  # npm tarballs unpack into package/
+  # tarball'ы npm распаковываются в package/
   sourceRoot = "package";
 
   nativeBuildInputs = [ autoPatchelfHook makeWrapper ];
   buildInputs = [ stdenv.cc.cc.lib ];
 
   dontBuild = true;
-  dontStrip = true; # large Go binaries; stripping gains little
-  # The darwin helpers are Mach-O, autoPatchelf must not touch them.
+  dontStrip = true; # крупные бинарники Go; strip почти ничего не даёт
+  # Помощники для darwin -- Mach-O, autoPatchelf не должен их трогать.
   autoPatchelfIgnoreMissingDeps = true;
 
   installPhase = ''

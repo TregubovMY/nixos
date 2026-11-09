@@ -1,29 +1,31 @@
-# DankCalendar: Google (and Microsoft/CalDAV) calendars with event
-# reminders as desktop notifications, shown inside the DMS panel too (DMS's
-# "dankcal" calendar backend connects to its socket). Requested 2026-10-06
-# ("уведомления из гугл календаря"). Package and module come from the
-# dank-calendar flake input -- see flake.nix for why not nixpkgs yet.
+# DankCalendar: календари Google (а также Microsoft/CalDAV) с напоминаниями о
+# событиях в виде уведомлений рабочего стола, показываются и внутри панели
+# DMS (календарный бэкенд "dankcal" у DMS подключается к его сокету).
+# Запрошено 2026-10-06 ("уведомления из гугл календаря"). Пакет и модуль
+# приходят из input flake dank-calendar -- почему пока не из nixpkgs, см.
+# flake.nix.
 #
-# Chosen over the khal+vdirsyncer route DMS also supports: vdirsyncer's
-# Google sync needs your own Google Cloud OAuth client, and khal has no
-# reminder notifications at all. DankCalendar ships an upstream OAuth client
-# (README, "OAuth credentials"), so `dcal account add google` just opens the
-# browser, and it notifies on its own.
+# Выбран вместо связки khal+vdirsyncer, которую DMS тоже поддерживает:
+# синхронизации Google у vdirsyncer нужен собственный клиент OAuth в Google
+# Cloud, а у khal вообще нет уведомлений-напоминаний. DankCalendar
+# поставляется с клиентом OAuth от апстрима (README, "OAuth credentials"),
+# поэтому `dcal account add google` просто открывает браузер, и он сам
+# уведомляет.
 #
-# One-time, after first login: `dcal account add google` (or the account
-# page in its UI). Tokens go to the system keyring -- gnome-keyring,
-# unlocked at login, see modules/nixos/greetd.nix.
+# Один раз, после первого входа: `dcal account add google` (или страница
+# аккаунта в его интерфейсе). Токены уходят в системную связку ключей --
+# gnome-keyring, разблокируется при входе, см. modules/nixos/greetd.nix.
 #
-# `settings` (ui-settings.json) deliberately left unset: the module would
-# make that file a read-only Nix symlink, and the app's own settings page
-# writes it. Reminder defaults are the app's.
+# `settings` (ui-settings.json) намеренно не задан: модуль сделал бы этот
+# файл симлинком Nix только для чтения, а страница настроек самого
+# приложения пишет в него. Умолчания напоминаний -- те, что у приложения.
 { ... }:
 {
   programs.dank-calendar = {
     enable = true;
-    # dcal as a systemd user service bound to the graphical session: the
-    # daemon must run for syncing and reminders, not only while its window
-    # is open. Started --hidden (tray only).
+    # dcal как пользовательская служба systemd, привязанная к графической
+    # сессии: демон должен работать ради синхронизации и напоминаний, а не
+    # только пока открыто его окно. Запускается с --hidden (только в трее).
     systemd.enable = true;
   };
 }

@@ -1,39 +1,42 @@
-# Vendored, byte-for-byte copy of lanzaboote's own upstream test
-# (nix/tests/lanzaboote/systemd-initrd.nix) — this file needed no changes.
-# common/lanzaboote.nix and common/image.nix DID need a small path-depth
-# adjustment (see the comment at the top of each) because this vendored
-# copy is one directory level shallower than upstream's own tree.
+# Вендорная копия собственного апстримного теста lanzaboote, байт в байт
+# (nix/tests/lanzaboote/systemd-initrd.nix, за исключением этого русского
+# заголовка) — этому файлу изменения не понадобились. common/lanzaboote.nix и
+# common/image.nix ПОТРЕБОВАЛИ небольшой поправки глубины пути (см. комментарий
+# в начале каждого), потому что эта вендорная копия на один уровень каталогов
+# мельче собственного дерева апстрима. Остальные комментарии в вендорных
+# файлах без русского текста -- апстримные, оставлены на английском.
 #
-# Source: https://github.com/nix-community/lanzaboote
-# Pinned rev (matches this repo's flake.lock "lanzaboote" input, resolved
-# from the "v1.1.0" ref — see flake.nix):
+# Источник: https://github.com/nix-community/lanzaboote
+# Закреплённая ревизия (совпадает с input "lanzaboote" в flake.lock этого
+# репозитория, разрешённым из ссылки "v1.1.0" — см. flake.nix):
 #   7c9a54a7f87b4539ddbd8bda09a8a5f5f9361aa9
-# Fetched: 2026-08-10.
+# Скачано: 2026-08-10.
 #
-# WHY this exists / what it does and does NOT prove (Design doc's "Check 1",
-# see docs/superpowers/specs/2026-08-10-secure-boot-design.md "Two Checks,
-# Not One Combined Test"):
+# ЗАЧЕМ это существует / что это доказывает, а что НЕ доказывает («Check 1» из
+# дизайн-документа, см. docs/superpowers/specs/2026-08-10-secure-boot-design.md
+# "Two Checks, Not One Combined Test"):
 #
-# This is upstream's OWN test architecture — a pre-baked systemd-repart disk
-# image (see common/image.nix) with UEFI auth-variables written straight
-# onto the ESP for auto-enrollment, booted under OVMF with
-# virtualisation.useSecureBoot = true. It does NOT go through this repo's
-# disko-luks-btrfs.nix (no disko partitioning, no LUKS, no btrfs at all
-# here) and does NOT import secure-boot.nix (it sets boot.lanzaboote.*
-# itself, via common/lanzaboote.nix, using a test-only pkiBundle fixture
-# baked from fixtures/uefi-keys/ instead of a real sbctl-generated
-# /var/lib/sbctl). That combination — Secure Boot's signing chain over
-# disko's actual LUKS/btrfs layout, in one real boot — is a named, accepted
-# gap for this whole plan (see design doc's "Risk profile"), not something
-# this test is trying to cover.
+# Это СОБСТВЕННАЯ тестовая архитектура апстрима — заранее собранный образ диска
+# на systemd-repart (см. common/image.nix) с переменными аутентификации UEFI,
+# записанными прямо на ESP для автоматической регистрации, загружаемый под OVMF с
+# virtualisation.useSecureBoot = true. Он НЕ проходит через
+# disko-luks-btrfs.nix этого репозитория (здесь вообще нет разметки disko, нет
+# LUKS, нет btrfs) и НЕ импортирует secure-boot.nix (он сам задаёт
+# boot.lanzaboote.* через common/lanzaboote.nix, используя тестовый fixture
+# pkiBundle, собранный из fixtures/uefi-keys/, а не настоящий /var/lib/sbctl,
+# сгенерированный sbctl). Эта комбинация — цепочка подписи Secure Boot поверх
+# настоящей раскладки LUKS/btrfs у disko, за одну настоящую загрузку — это
+# названный, принятый пробел для всего этого плана (см. "Risk profile" в
+# дизайн-документе), а не то, что этот тест пытается покрыть.
 #
-# What this DOES prove: Secure Boot works together with
-# boot.initrd.systemd.enable = true — the exact initrd choice boot.nix
-# makes for the LUKS prompt (disko-luks-btrfs-test.nix's own check) — using
-# upstream's own proven test machinery, re-run concretely against the
-# lanzaboote version actually pinned here rather than trusted secondhand.
-# Module composition between disko-luks-btrfs.nix and secure-boot.nix
-# (Check 2) is covered separately by hosts/test-secure-boot/.
+# Что это ДОКАЗЫВАЕТ: Secure Boot работает вместе с
+# boot.initrd.systemd.enable = true — именно тот выбор initrd, который делает
+# boot.nix для запроса LUKS (собственная проверка disko-luks-btrfs-test.nix) —
+# с использованием собственной проверенной тестовой машинерии апстрима,
+# заново запущенной против версии lanzaboote, реально закреплённой здесь, а не
+# принятой на веру из вторых рук.
+# Композиция модулей между disko-luks-btrfs.nix и secure-boot.nix
+# (Check 2) покрыта отдельно через hosts/test-secure-boot/.
 {
   name = "lanzaboote-systemd-initrd";
 

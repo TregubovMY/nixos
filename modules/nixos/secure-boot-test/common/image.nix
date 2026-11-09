@@ -1,20 +1,22 @@
-# Vendored from lanzaboote's nix/tests/lanzaboote/common/image.nix (pinned
-# rev 7c9a54a7f87b4539ddbd8bda09a8a5f5f9361aa9, matching this repo's
-# flake.lock — see ../systemd-initrd.nix for the full provenance note).
+# Вендорено из nix/tests/lanzaboote/common/image.nix в lanzaboote (закреплённая
+# ревизия 7c9a54a7f87b4539ddbd8bda09a8a5f5f9361aa9, совпадает с flake.lock этого
+# репозитория — полное описание происхождения см. в ../systemd-initrd.nix).
 #
-# Same one-level path-depth adjustment as ./lanzaboote.nix: all
-# `../../fixtures/uefi-keys` references below are `../fixtures/uefi-keys`
-# here. Content is otherwise unchanged.
+# Та же поправка глубины пути на один уровень, что и в ./lanzaboote.nix: все
+# ссылки `../../fixtures/uefi-keys` ниже здесь имеют вид `../fixtures/uefi-keys`.
+# Содержимое в остальном не изменено. Комментарии без русского текста ниже --
+# апстримные, оставлены на английском как есть, чтобы вендорная копия
+# сверялась с апстримом без шума в диффе.
 #
-# This is upstream's own systemd-repart image-building machinery — a
-# completely different mechanism from this repo's real disk layout
-# (disko-luks-btrfs.nix uses disko to partition a blank virtual disk at VM
-# boot time; this builds a pre-baked image with separate ESP/nix-store/root
-# partitions ahead of time, UEFI auth-variables written straight onto the
-# ESP for auto-enrollment via `sbctl enroll-keys`). See
-# ../systemd-initrd.nix's header comment and docs/superpowers/specs/
-# 2026-08-10-secure-boot-design.md ("Two Checks, Not One Combined Test")
-# for why these two are deliberately not combined.
+# Это собственный механизм сборки образа на systemd-repart у апстрима —
+# совершенно другой механизм, чем настоящая раскладка диска этого репозитория
+# (disko-luks-btrfs.nix использует disko, чтобы разметить пустой виртуальный
+# диск во время загрузки VM; здесь заранее собирается готовый образ с
+# отдельными разделами ESP/nix-store/root, а переменные аутентификации UEFI
+# записываются прямо на ESP для автоматической регистрации через `sbctl
+# enroll-keys`). См. заголовочный комментарий ../systemd-initrd.nix и
+# docs/superpowers/specs/2026-08-10-secure-boot-design.md ("Two Checks, Not One
+# Combined Test") о том, почему эти две проверки намеренно не объединены.
 {
   config,
   lib,
@@ -124,17 +126,17 @@ in
   system.build.espFiles = espFiles;
 
   image.repart = {
-    # One deliberate deviation from the vendored upstream (see the header
-    # comment at the top of this file): nixpkgs added `image.repart.enable`
-    # (an `mkEnableOption`, default false) between our 2026-08-07 and
-    # 2026-10-15 nixpkgs pins, as part of multi-image support
-    # (nixos/modules/image/images.nix). Before that change this `config`
-    # block applied unconditionally; now the whole block -- including
-    # `system.build.image = cfg.image;`, which ../common/image-helper.nix
-    # reads via `machine.system.build.image` -- lives behind
-    # `lib.mkIf cfg.enable`. Upstream lanzaboote v1.1.0 (our pin) predates
-    # this and never sets it. Without this line the test fails eval with
-    # "attribute 'image' missing" on `machine.system.build.image`.
+    # Одно намеренное отличие от вендорного апстрима (см. заголовочный
+    # комментарий в начале этого файла): nixpkgs добавил `image.repart.enable`
+    # (`mkEnableOption`, по умолчанию false) между нашими пинами nixpkgs от
+    # 2026-08-07 и 2026-10-15, в рамках поддержки нескольких образов
+    # (nixos/modules/image/images.nix). До этого изменения этот блок `config`
+    # применялся безусловно; теперь весь блок -- включая
+    # `system.build.image = cfg.image;`, который ../common/image-helper.nix
+    # читает через `machine.system.build.image` -- находится за
+    # `lib.mkIf cfg.enable`. Апстримный lanzaboote v1.1.0 (наш пин) старше
+    # этого изменения и никогда его не задаёт. Без этой строки тест падает при
+    # eval с "attribute 'image' missing" на `machine.system.build.image`.
     enable = true;
     name = config.system.name;
     mkfsOptions = {
@@ -193,11 +195,12 @@ in
 
     useEFIBoot = true;
 
-    # `useSecureBoot` removed between our 2026-08-07 and 2026-10-15 nixpkgs
-    # pins ("no longer has any effect; please remove it. The default OVMF
-    # now always supports Secure Boot.") -- same vendored-vs-upstream-pin
-    # gap as `image.repart.enable` above. OVMFFull.fd below already is the
-    # Secure-Boot-capable firmware this option used to select.
+    # `useSecureBoot` убран между нашими пинами nixpkgs от 2026-08-07 и
+    # 2026-10-15 ("no longer has any effect; please remove it. The default OVMF
+    # now always supports Secure Boot.") -- тот же разрыв между вендорной
+    # копией и пином апстрима, что у `image.repart.enable` выше. OVMFFull.fd
+    # ниже и так уже является прошивкой с поддержкой Secure Boot, которую
+    # раньше выбирала эта опция.
     efi.OVMF = pkgs.OVMFFull.fd;
   };
 }

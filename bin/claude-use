@@ -1,47 +1,49 @@
 #!/usr/bin/env bash
-# claude-use -- pick which Claude account (subscription) claude-code runs
-# under, without logging out and in again. Used on the host and inside
-# agent-vm alike; the `claude` wrapper (modules/nixos/packages/
-# claude-accounts.nix) calls `claude-use resolve` before every launch.
+# claude-use -- выбрать, под каким аккаунтом Claude (подпиской) работает
+# claude-code, без выхода и повторного входа. Используется и на хосте, и
+# внутри agent-vm; обёртка `claude` (modules/nixos/packages/
+# claude-accounts.nix) вызывает `claude-use resolve` перед каждым запуском.
 #
-# Layout (one root, mounted at the same path into the agent VM):
-#   <root>/shared/            what belongs to YOU, not to an account: session
-#                             transcripts (projects/), history, skills, plugins...
-#   <root>/<account>/         one CLAUDE_CONFIG_DIR per account. Holds only the
-#                             login (.credentials.json) and .claude.json
-#                             (account identity, per-project trust); everything
-#                             in SHARED_ITEMS is a relative symlink into shared/.
+# Раскладка (один корень, монтируется по тому же пути в VM агентов):
+#   <root>/shared/            то, что принадлежит ВАМ, а не аккаунту: транскрипты
+#                             сессий (projects/), история, skills, plugins...
+#   <root>/<account>/         по одному CLAUDE_CONFIG_DIR на аккаунт. Хранит только
+#                             логин (.credentials.json) и .claude.json
+#                             (идентичность аккаунта, доверие по проектам); всё из
+#                             SHARED_ITEMS -- относительный симлинк в shared/.
 #
-# Why that split: claude-code keeps session transcripts inside its config
-# dir, so with one dir per account a session started under account A cannot
-# be resumed under B -- exactly what is needed when A hits its usage limit.
-# Sharing projects/ makes `claude-use B && claude --continue` pick the same
-# conversation up. The symlinks are relative so they resolve wherever the
-# root is mounted (host $HOME vs. the VM).
+# Почему такое разделение: claude-code хранит транскрипты сессий внутри своего
+# каталога конфигурации, поэтому при одном каталоге на аккаунт сессию,
+# начатую под аккаунтом A, нельзя продолжить под B -- а именно это нужно,
+# когда A упирается в лимит использования. Общий projects/ позволяет
+# `claude-use B && claude --continue` подхватить ту же беседу. Симлинки
+# относительные, чтобы разрешаться, где бы корень ни был смонтирован
+# ($HOME хоста или VM).
 #
-# Which account is used (first match wins; `claude-use resolve`):
-#   1. $CLAUDE_ACCOUNT                  explicit, one invocation
-#   2. <rules dir>/override             set by `claude-use <account>` (global, until --auto)
-#   3. $CLAUDE_ACCOUNT_DEFAULT          set by `agent-vm` from its default account (agent-vm account)
-#   4. rules file, longest matching `path = account` for $PWD, then `default = account`
-#      (~/.config/claude-accounts/rules; plain data, never sourced)
-# The override lives next to the rules file (~/.config/claude-accounts/), NOT
-# in <root>: the VM mounts only shared/ and the listed account dirs from
-# <root> (modules/nixos/agent-vm.nix, claudeMounts), so <root>/.override was
-# invisible there and `claude-use work` on the host silently did nothing in
-# the VM (found 2026-11-06). The rules dir is mounted read-only into the VM,
-# so the host's switch reaches the agents, and the VM cannot flip the host's
-# account. Consequence: `claude-use <account>` only works on the host.
+# Какой аккаунт используется (побеждает первое совпадение; `claude-use resolve`):
+#   1. $CLAUDE_ACCOUNT                  явно, один вызов
+#   2. <rules dir>/override             задаётся `claude-use <account>` (глобально, до --auto)
+#   3. $CLAUDE_ACCOUNT_DEFAULT          задаётся `agent-vm` из его аккаунта по умолчанию (agent-vm account)
+#   4. файл правил, самое длинное подходящее `path = account` для $PWD, затем `default = account`
+#      (~/.config/claude-accounts/rules; обычные данные, никогда не выполняется через source)
+# Override лежит рядом с файлом правил (~/.config/claude-accounts/), а НЕ в
+# <root>: VM монтирует из <root> только shared/ и перечисленные каталоги
+# аккаунтов (modules/nixos/agent-vm.nix, claudeMounts), поэтому <root>/.override
+# там был невиден, и `claude-use work` на хосте молча ничего не делал в
+# VM (найдено 2026-11-06). Каталог правил монтируется в VM только для чтения,
+# так что переключение на хосте доходит до агентов, а VM не может
+# переключить аккаунт хоста. Следствие: `claude-use <account>` работает только на хосте.
 set -euo pipefail
 
 root="${CLAUDE_ACCOUNTS_ROOT:-$HOME/.local/share/claude-accounts}"
 rules="${XDG_CONFIG_HOME:-$HOME/.config}/claude-accounts/rules"
 override="$(dirname "$rules")/override"
 
-# Directories/files that are shared between accounts. NOT settings.json and
-# CLAUDE.md: claude-code may rewrite them via write-temp-and-rename, which
-# would silently replace a symlink with a private copy; they are copied once
-# at --add instead (see add_account) and are per account afterwards.
+# Каталоги/файлы, общие между аккаунтами. НЕ settings.json и CLAUDE.md:
+# claude-code может переписывать их через запись во временный файл и
+# переименование, что молча заменило бы симлинк личной копией; вместо этого
+# они копируются один раз при --add (см. add_account) и дальше свои у каждого
+# аккаунта.
 SHARED_ITEMS=(projects history.jsonl skills agents commands plugins file-history todos)
 COPIED_ITEMS=(settings.json CLAUDE.md)
 
@@ -65,7 +67,7 @@ expand_tilde() {
   case "$1" in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s' "$HOME/${1#"~/"}" ;; *) printf '%s' "$1" ;; esac
 }
 
-# Prints "<account>\t<source>" ; source is a human-readable reason.
+# Печатает "<account>\t<source>" ; source -- причина в виде, понятном человеку.
 resolve() {
   local acct="" why=""
   if [ -n "${CLAUDE_ACCOUNT:-}" ]; then
@@ -108,8 +110,8 @@ add_account() {
     esac
     [ -e "$root/$name/$item" ] || [ -L "$root/$name/$item" ] || ln -s "../shared/$item" "$root/$name/$item"
   done
-  # Starting point for the per-account copies: from the explicit source
-  # (import) or from any existing account.
+  # Отправная точка для копий на аккаунт: из явного источника (import) или
+  # из любого существующего аккаунта.
   if [ -z "$src" ]; then
     local other
     other="$(list_accounts | grep -vx -- "$name" | head -n1 || true)"
@@ -124,8 +126,8 @@ add_account() {
   echo "  log in once:  CLAUDE_ACCOUNT=$name claude   (then /login)"
 }
 
-# One-time move of an existing ~/.claude (+ ~/.claude.json) into the layout.
-# A move, not a copy: transcripts can be large, and two copies would diverge.
+# Разовый перенос существующих ~/.claude (+ ~/.claude.json) в эту раскладку.
+# Перенос, а не копия: транскрипты могут быть большими, а две копии разошлись бы.
 import_default() {
   local name="$1" yes="${2:-}" item old="$HOME/.claude" oldjson="$HOME/.claude.json"
   valid_name "$name" && [ "$name" != shared ] || die "bad account name: $name"
@@ -155,42 +157,44 @@ EOF
   echo "claude-use: imported. What is left in $old (caches, telemetry, backups) is not needed any more."
 }
 
-# Merge the declarative base settings ($CLAUDE_BASE_SETTINGS, a JSON file the
-# `claude` wrapper points at; modules/nixos/packages/claude-accounts.nix) into
-# an account's settings.json. The base WINS for the keys it names (that is the
-# point of a common section: attribution, default model, permission mode);
-# every other key of the account's file is kept. Written only when something
-# changes, via temp file + rename like claude-code itself does.
+# Влить декларативные базовые настройки ($CLAUDE_BASE_SETTINGS, JSON-файл, на
+# который указывает обёртка `claude`; modules/nixos/packages/claude-accounts.nix)
+# в settings.json аккаунта. База ПОБЕЖДАЕТ для названных в ней ключей (в этом и
+# смысл общей секции: attribution, модель по умолчанию, режим разрешений);
+# все остальные ключи файла аккаунта сохраняются. Записывается только когда
+# что-то меняется, через временный файл + переименование, как делает сам
+# claude-code.
 sync_settings() {
   local dir="$1" base="${CLAUDE_BASE_SETTINGS:-}" target merged tmp
   [ -n "$base" ] && [ -f "$base" ] || return 0
   command -v jq >/dev/null 2>&1 || { echo "claude-use: jq not found, base settings not applied" >&2; return 0; }
   target="$dir/settings.json"
-  # Read-only inside agent-vm (mounted so on purpose, settings
-  # change only on the host): nothing to sync there.
+  # Внутри agent-vm только для чтения (смонтирован так намеренно, настройки
+  # меняются только на хосте): синхронизировать там нечего.
   [ ! -e "$target" ] || [ -w "$target" ] || return 0
   if [ ! -s "$target" ]; then
     tmp="$(mktemp "$target.tmp.XXXXXX")" && jq -S . "$base" >"$tmp" && mv "$tmp" "$target"
     return 0
   fi
-  # Review 2026-11-02 (C1): the account dir is mounted read-write into the
-  # agent VM, so an agent there can plant keys in settings.json that run
-  # commands on the HOST the next time `claude` starts. Drop the keys that
-  # execute a command (hooks, statusLine, *Helper, awsAuth*...) before the
-  # merge; the base never sets them, so they only ever come from outside.
-  # (The managed-settings allowManagedHooksOnly is the second layer.)
+  # Ревью 2026-11-02 (C1): каталог аккаунта смонтирован в VM агентов на
+  # запись, поэтому агент там может подложить в settings.json ключи, которые
+  # запустят команды на ХОСТЕ при следующем старте `claude`. Убрать ключи,
+  # исполняющие команду (hooks, statusLine, *Helper, awsAuth*...), перед
+  # слиянием; база их никогда не задаёт, так что они всегда приходят только
+  # снаружи. (Вторая линия защиты -- allowManagedHooksOnly в managed-settings.)
   merged="$(jq -S -s '(.[0] | del(.hooks, .statusLine, .apiKeyHelper, .awsAuthRefresh, .awsCredentialExport, .otelHeadersHelper, .fileSuggestion)) * .[1]' "$target" "$base" 2>/dev/null)" ||
     { echo "claude-use: $target is not valid JSON, base settings not applied" >&2; return 0; }
   if [ "$merged" != "$(jq -S . "$target")" ]; then
-    tmp="$(mktemp "$target.tmp.XXXXXX")" # not $$: host and VM PIDs can collide (review 2026-11-02)
+    tmp="$(mktemp "$target.tmp.XXXXXX")" # не $$: PID хоста и VM могут совпасть (ревью 2026-11-02)
     printf '%s\n' "$merged" >"$tmp" && mv "$tmp" "$target"
   fi
 }
 
-# Register the declarative MCP servers ($CLAUDE_BASE_MCP, JSON with a
-# `mcpServers` object) in the account's .claude.json (user scope; settings.json
-# has no place for server definitions). Only the named servers are set, the
-# account's other servers and keys stay; written only when something changes.
+# Зарегистрировать декларативные серверы MCP ($CLAUDE_BASE_MCP, JSON с объектом
+# `mcpServers`) в .claude.json аккаунта (пользовательская область; в
+# settings.json для определений серверов места нет). Задаются только названные
+# серверы, остальные серверы и ключи аккаунта остаются; записывается только
+# когда что-то меняется.
 sync_mcp() {
   local dir="$1" base="${CLAUDE_BASE_MCP:-}" target merged tmp
   [ -n "$base" ] && [ -f "$base" ] || return 0
@@ -203,7 +207,7 @@ sync_mcp() {
   merged="$(jq -S -s '.[0] * {mcpServers: ((.[0].mcpServers // {}) * .[1].mcpServers)}' "$target" "$base" 2>/dev/null)" ||
     { echo "claude-use: $target is not valid JSON, base MCP servers not applied" >&2; return 0; }
   if [ "$merged" != "$(jq -S . "$target")" ]; then
-    tmp="$(mktemp "$target.tmp.XXXXXX")" # not $$: host and VM PIDs can collide (review 2026-11-02)
+    tmp="$(mktemp "$target.tmp.XXXXXX")" # не $$: PID хоста и VM могут совпасть (ревью 2026-11-02)
     printf '%s\n' "$merged" >"$tmp" && mv "$tmp" "$target"
   fi
 }

@@ -1,18 +1,19 @@
 {
-  # The hosts (nixosConfigurations.*), VM checks for the disk layout and
-  # Secure Boot signing, and a cheap check of the scripts in bin/.
-  # The per-module throwaway hosts (test-*, mimir-vm-*) were removed on
-  # 2026-10-06: .#mimir composes every module, so `nix flake check
-  # --no-build` evaluating it covers what they did; the real install
-  # rehearsal is now bin/install-host against .#mimir in a VM
-  # (docs/INSTALL.md). Their history is in git.
+  # Хосты (nixosConfigurations.*), VM-проверки разметки диска и подписи
+  # Secure Boot, а также дешёвая проверка скриптов из bin/.
+  # Одноразовые хосты под отдельные модули (test-*, mimir-vm-*) удалены
+  # 2026-10-06: .#mimir собирает все модули, так что `nix flake check
+  # --no-build`, вычисляющий его, покрывает то же самое; настоящая
+  # репетиция установки теперь — bin/install-host против .#mimir в VM
+  # (docs/INSTALL.md). История этих хостов — в git.
   #
-  # sops-nix deliberately NOT an input (was, briefly, for a single GPG-key
-  # secret) — system-plan.md §7 resolved that secret to Bitwarden too,
-  # same place SSH keys and the Throne proxy config already live (§6/§7):
-  # nothing in this repo's actual secret inventory needs to exist before
-  # network login/Bitwarden unlock, which was sops-nix's one remaining
-  # reason for being here. See system-plan.md §6 for the full writeup.
+  # sops-nix намеренно НЕ входит в inputs (какое-то время был — ради
+  # единственного секрета, GPG-ключа): system-plan.md §7 перенёс и этот
+  # секрет в Bitwarden, туда же, где уже лежат SSH-ключи и конфиг прокси
+  # Throne (§6/§7): ничему в реальном списке секретов этого репозитория не
+  # нужно существовать до сетевого логина/разблокировки Bitwarden, а это
+  # была последняя причина держать здесь sops-nix. Полное описание —
+  # system-plan.md §6.
   description = "NixOS for mimir: disko+LUKS, Secure Boot, Hyprland+DMS, home-manager, agent microVM (see system-plan.md)";
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -24,59 +25,63 @@
     url = "github:nix-community/lanzaboote/v1.1.0";
     inputs.nixpkgs.follows = "nixpkgs";
   };
-  # IMPORTANT when bumping this input: modules/nixos/secure-boot-test/ is a
-  # VENDORED (copied, not live-referenced) snapshot of lanzaboote's own
-  # upstream test at the rev this input resolves to right now. Bumping
-  # `lanzaboote` here does NOT update that vendored copy — re-vendor it from
-  # the new rev's nix/tests/lanzaboote/ and re-run `nix flake check -L`
-  # (checks.${system}.secure-boot-signing) after any bump, or the check
-  # silently drifts into testing stale scaffolding against a newer module.
+  # ВАЖНО при обновлении этого input: modules/nixos/secure-boot-test/ —
+  # ВЕНДОРНЫЙ (скопированный, а не подключённый вживую) снимок собственного
+  # апстрим-теста lanzaboote на ревизии, в которую этот input разрешается
+  # прямо сейчас. Обновление `lanzaboote` здесь НЕ обновляет вендорную копию
+  # — после любого обновления перенесите её заново из nix/tests/lanzaboote/
+  # новой ревизии и перезапустите `nix flake check -L`
+  # (checks.${system}.secure-boot-signing), иначе проверка тихо уедет в
+  # тестирование устаревших заготовок против более нового модуля.
   inputs.home-manager = {
     url = "github:nix-community/home-manager";
     inputs.nixpkgs.follows = "nixpkgs";
   };
-  # DankMaterialShell (Quickshell-based desktop shell) -- replaces
-  # waybar/mako/hyprlock/hypridle/fuzzel entirely, see
-  # modules/home/hyprland.nix's header comment for the full "why".
-  # `inputs.nixpkgs.follows` here only affects DMS's OWN flake outputs
-  # (packages/devShells we don't use) -- the nixosModules/homeModules we
-  # actually import build dms-shell from source using WHATEVER pkgs our
-  # own module system passes them (confirmed by reading
-  # distro/nix/{nixos,home}.nix's `mkModuleWithDmsPkgs pkgs` plumbing),
-  # i.e. this repo's own pinned nixpkgs either way -- .follows is just
-  # lockfile hygiene, not load-bearing for the actual build.
+  # DankMaterialShell (десктоп-шелл на Quickshell) — целиком заменяет
+  # waybar/mako/hyprlock/hypridle/fuzzel, полное «почему» — в комментарии в
+  # начале modules/home/hyprland.nix.
+  # `inputs.nixpkgs.follows` здесь влияет только на СОБСТВЕННЫЕ выходы
+  # flake'а DMS (packages/devShells, которые мы не используем) —
+  # nixosModules/homeModules, которые мы реально импортируем, собирают
+  # dms-shell из исходников с ТЕМИ pkgs, что им передаёт наша модульная
+  # система (подтверждено чтением обвязки `mkModuleWithDmsPkgs pkgs` в
+  # distro/nix/{nixos,home}.nix), то есть в любом случае с закреплённым
+  # nixpkgs этого репозитория — .follows нужен лишь для порядка в lock-файле,
+  # на саму сборку он не влияет.
   inputs.dank-material-shell = {
-    # Pinned to an explicit commit (via `git ls-remote`, master HEAD at
-    # the time this was added) rather than a bare branch reference --
-    # GitHub's REST API (used to resolve a bare `github:owner/repo` ref
-    # to a commit) was rate-limited (403) from this network at write
-    # time; an explicit rev sidesteps that resolution call entirely.
+    # Закреплён на явном коммите (через `git ls-remote`, HEAD master на
+    # момент добавления), а не на голой ветке: REST API GitHub (им
+    # разрешается голый `github:owner/repo` в коммит) на момент написания
+    # отвечал 403 из-за лимита запросов с этой сети; явная ревизия вовсе
+    # обходит этот шаг разрешения.
     url = "github:AvengeMedia/DankMaterialShell/7974887295d2691fba5f885a899c3f8ba7ef59dd";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  # DankCalendar (AvengeMedia/dankcalendar, MIT): standalone calendar with
-  # Google/Microsoft/CalDAV accounts, background sync and native event
-  # reminders, rendered inside the DMS panel (DMS's "dankcal" calendar
-  # backend talks to its socket). Requested 2026-10-06 for Google Calendar
-  # notifications. Merged into nixpkgs on 2026-09-25 (PR #556440), but our
-  # nixpkgs pin is older, so it comes from upstream's own flake instead of
-  # a full nixpkgs bump -- same pattern as dank-material-shell above,
-  # pinned to an explicit commit. Builds with our nixpkgs (needs Go >=
-  # 1.26.4; ours has 1.26.5). Its own dank-qml-common input is NOT made to
-  # follow DMS's: the two may need different revisions of that library.
+  # DankCalendar (AvengeMedia/dankcalendar, MIT): отдельный календарь с
+  # аккаунтами Google/Microsoft/CalDAV, фоновой синхронизацией и нативными
+  # напоминаниями о событиях, отображается внутри панели DMS (календарный
+  # бэкенд "dankcal" в DMS общается с его сокетом). Запрошен 2026-10-06
+  # ради уведомлений Google Calendar. В nixpkgs влит 2026-09-25 (PR
+  # #556440), но наш пин nixpkgs старше, поэтому берём из собственного flake
+  # апстрима вместо полного обновления nixpkgs — тот же приём, что и для
+  # dank-material-shell выше, закреплён на явном коммите. Собирается с нашим
+  # nixpkgs (нужен Go >= 1.26.4; у нас 1.26.5). Его собственный input
+  # dank-qml-common НЕ заставляем следовать за DMS: им могут быть нужны
+  # разные ревизии этой библиотеки.
   inputs.dank-calendar = {
     url = "github:AvengeMedia/dankcalendar/7f72bd70d1cd5182b5514fec7562955dcaeaab04";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  # microvm.nix (astro/microvm.nix): runs NixOS guests as qemu/KVM microVMs
-  # under systemd (microvm@<name>.service). Used by modules/nixos/agent-vm.nix
-  # for the agent VM with its own kernel + Docker (design:
-  # docs/superpowers/specs/2026-10-30-agent-vm-design.md). Only its HOST
-  # module is imported (below); the guest side is pulled in by
-  # `microvm.vms.<name>.config`. Floats on the default branch like disko:
-  # `nix flake update microvm` is a separate commit with flake.lock.
+  # microvm.nix (astro/microvm.nix): запускает гостей NixOS как microVM на
+  # qemu/KVM под systemd (microvm@<имя>.service). Используется в
+  # modules/nixos/agent-vm.nix для VM агентов со своим ядром и Docker
+  # (дизайн: docs/superpowers/specs/2026-10-30-agent-vm-design.md).
+  # Импортируется только его ХОСТОВЫЙ модуль (ниже); гостевая сторона
+  # подтягивается через `microvm.vms.<имя>.config`. Следует за веткой по
+  # умолчанию, как disko: `nix flake update microvm` — отдельный коммит
+  # вместе с flake.lock.
   inputs.microvm = {
     url = "github:astro/microvm.nix";
     inputs.nixpkgs.follows = "nixpkgs";
@@ -88,18 +93,18 @@
       system = "x86_64-linux";
       pkgs = import nixpkgs {
         inherit system;
-        # claude-code/opencode/chromium license status in nixpkgs should
-        # be double-checked at implementation time (CLAUDE.md: verify,
-        # don't assume) — set true defensively so an unfree marking
-        # doesn't silently break the build.
+        # Статус лицензий claude-code/opencode/chromium в nixpkgs нужно
+        # перепроверить при реализации (CLAUDE.md: проверять, а не
+        # предполагать) — выставлено true на всякий случай, чтобы пометка
+        # unfree не сломала сборку молча.
         config.allowUnfree = true;
       };
     in
     {
-      # Machines: every hosts/<name>/ with a configuration.nix becomes
-      # nixosConfigurations.<name> (the shared part is hosts/common.nix,
-      # the hardware report hosts/<name>/facter.json). A new machine is a
-      # new folder -- bin/install-host creates it on first install.
+      # Машины: каждая hosts/<имя>/ с configuration.nix становится
+      # nixosConfigurations.<имя> (общая часть — hosts/common.nix, отчёт о
+      # железе — hosts/<имя>/facter.json). Новая машина — это новая папка;
+      # bin/install-host создаёт её при первой установке.
       nixosConfigurations =
         let
           hostNames = builtins.filter
@@ -111,11 +116,11 @@
               disko.nixosModules.disko
               lanzaboote.nixosModules.lanzaboote
               home-manager.nixosModules.home-manager
-              microvm.nixosModules.host # microvm.vms.* for modules/nixos/agent-vm.nix
+              microvm.nixosModules.host # microvm.vms.* для modules/nixos/agent-vm.nix
               dank-material-shell.nixosModules.default
-              # DMS's / DankCalendar's home-manager options only exist when
-              # their homeModules are injected via sharedModules, not just
-              # by importing the nixosModules above (found live).
+              # Опции home-manager у DMS и DankCalendar существуют, только
+              # если их homeModules подмешаны через sharedModules, а одного
+              # импорта nixosModules выше мало (найдено вживую).
               {
                 home-manager.sharedModules = [
                   dank-material-shell.homeModules.default
@@ -128,16 +133,16 @@
         in
         nixpkgs.lib.genAttrs hostNames mkHost;
 
-      # Real, functional verification (not just eval) of the disk/boot
-      # foundation: LUKS unlock, btrfs subvolumes, and the LUKS->swap->
-      # resumeDevice nesting the design doc flagged as unverified-by-
-      # committed-example. Uses disko's own reusable VM test helper
-      # (disko.lib.testLib.makeDiskoTest, see disko-luks-btrfs-test.nix's
-      # header comment for why a separate plain config file is needed
-      # here rather than pointing straight at the parameterized module)
-      # instead of writing a raw NixOS VM test from scratch, per
-      # CLAUDE.md's "search for real solutions first" rule. Run via
-      # `nix flake check -L` — see docs/superpowers/plans/
+      # Настоящая, функциональная проверка (а не просто eval) дисковой/boot-
+      # основы: разблокировка LUKS, подтома btrfs и вложенность
+      # LUKS->swap->resumeDevice, которую дизайн-документ отметил как не
+      # проверенную закоммиченным примером. Использует готовый VM-тестовый
+      # помощник самого disko (disko.lib.testLib.makeDiskoTest; почему здесь
+      # нужен отдельный простой конфиг, а не прямая ссылка на
+      # параметризованный модуль — в заголовке disko-luks-btrfs-test.nix)
+      # вместо написания сырого NixOS VM-теста с нуля, по правилу CLAUDE.md
+      # «сначала искать готовые решения». Запускается через
+      # `nix flake check -L` — см. docs/superpowers/plans/
       # 2026-08-08-disk-boot-foundation.md, Task 3.
       checks.${system} = {
         disko-luks-btrfs = disko.lib.testLib.makeDiskoTest {
@@ -145,67 +150,69 @@
           name = "disko-luks-btrfs";
           disko-config = ./modules/nixos/disko-luks-btrfs-test.nix;
           extraTestScript = ''
-            # Both LUKS containers actually exist and are real LUKS (not
-            # plaintext, not randomEncryption swap):
+            # Оба контейнера LUKS действительно существуют и это настоящий
+            # LUKS (не открытый текст, не randomEncryption для swap):
             machine.succeed("cryptsetup isLuks /dev/vda2")
             machine.succeed("cryptsetup isLuks /dev/vda3")
-            # btrfs root came up with its subvolumes actually present and
-            # mounted, not just "some btrfs filesystem exists" -- a bare
-            # `btrfs subvolume list /` exits 0 even with zero subvolumes,
-            # so it wouldn't catch a layout regression (final review, M1).
-            # Subvolume names in `btrfs subvolume list` output have no
-            # leading slash even though disko-luks-btrfs.nix declares them
-            # as "/root"/"/home"/"/nix" (confirmed by reading disko's
-            # lib/types/btrfs.nix: subvol.name is used verbatim in
-            # "$MNTPOINT/''${subvol.name}", and the leading "/" collapses
-            # into the mountpoint's own separator, so the subvolume is
-            # actually created as "root" relative to the top of the fs).
+            # Корень btrfs поднялся, подтома реально есть и смонтированы, а
+            # не просто «какая-то файловая система btrfs существует»: голая
+            # `btrfs subvolume list /` завершается с кодом 0 даже без
+            # единого подтома, поэтому регресс в раскладке она бы не
+            # поймала (финальное ревью, M1).
+            # Имена подтомов в выводе `btrfs subvolume list` без
+            # начального слэша, хотя disko-luks-btrfs.nix объявляет их как
+            # "/root"/"/home"/"/nix" (подтверждено чтением
+            # lib/types/btrfs.nix в disko: subvol.name подставляется как
+            # есть в "$MNTPOINT/''${subvol.name}", а начальный "/"
+            # сливается с собственным разделителем точки монтирования,
+            # поэтому подтом на деле создаётся как "root" относительно
+            # корня ФС).
             machine.succeed("btrfs subvolume list / | grep -q ' path root$'")
             machine.succeed("findmnt /home")
             machine.succeed("findmnt /nix")
-            # swap is actually active on the decrypted mapper device, not
-            # the raw partition (proves the LUKS -> swap nesting actually
-            # worked -- the one thing the design doc flagged as
-            # unverified-by-example). Wait for the swap unit explicitly
-            # first: extraTestScript runs right after disko's own
-            # `wait_for_unit("local-fs.target")`, but swap.target has no
-            # ordering relation to local-fs.target, so without this the
-            # swapon check below is only *usually* correct, not guaranteed
-            # (final review, M3) -- in practice it already wins because the
-            # mapper exists from initrd, but this branch's single most
-            # load-bearing assertion shouldn't be racy.
+            # swap реально активен на расшифрованном mapper-устройстве, а не
+            # на сыром разделе (доказывает, что вложенность LUKS -> swap
+            # действительно работает — единственное, что дизайн-документ
+            # отметил как не проверенное примером). Юнит swap ждём явно:
+            # extraTestScript запускается сразу после собственного
+            # `wait_for_unit("local-fs.target")` disko, но у swap.target нет
+            # порядка относительно local-fs.target, и без этого проверка
+            # swapon ниже верна лишь *обычно*, а не гарантированно
+            # (финальное ревью, M3) — на практике она и так выигрывает,
+            # потому что mapper появляется ещё в initrd, но самое
+            # важное утверждение этой ветки не должно быть гоночным.
             machine.wait_for_unit("dev-mapper-cryptswap.swap")
-            # NOTE: `swapon --show` reports the *canonical* backing device
-            # (/dev/dm-N), not the /dev/mapper/* symlink, so grep for
-            # /dev/mapper/cryptswap literally never matches even when swap
-            # is correctly active -- confirmed by manually running with an
-            # un-grepped `swapon --show` (showed /dev/dm-0, [SWAP] in
-            # lsblk, and an active dev-mapper-cryptswap.swap unit) and by
-            # reading disko's own generated activation script, which
-            # resolves the symlink first:
-            # `grep -q "^$(readlink -f /dev/mapper/cryptswap) "`. Mirror
-            # that exact pattern here instead of a literal string match.
+            # ВАЖНО: `swapon --show` показывает *каноническое* устройство
+            # (/dev/dm-N), а не симлинк /dev/mapper/*, поэтому grep по
+            # /dev/mapper/cryptswap не совпадает НИКОГДА, даже когда swap
+            # активен корректно — подтверждено ручным запуском `swapon
+            # --show` без grep (показал /dev/dm-0, [SWAP] в lsblk и
+            # активный юнит dev-mapper-cryptswap.swap) и чтением
+            # собственного сгенерированного disko скрипта активации,
+            # который сначала разворачивает симлинк:
+            # `grep -q "^$(readlink -f /dev/mapper/cryptswap) "`. Здесь
+            # повторяем именно этот шаблон вместо буквального сравнения строк.
             machine.succeed(
                 "swapon --show | grep -q \"^$(readlink -f /dev/mapper/cryptswap) \""
             )
-            # boot.resumeDevice ended up pointing at the right place --
-            # check the activated system's kernel params, not just that
-            # the option exists at eval time. Assert the exact value (not
-            # just that "resume=" appears somewhere) so a future
-            # regression to the raw partition (e.g. /dev/vda3 instead of
-            # the mapper device) would actually fail this check (final
-            # review, M2).
+            # boot.resumeDevice указывает куда надо — проверяем параметры
+            # ядра активированной системы, а не просто существование опции на
+            # этапе eval. Утверждаем точное значение (а не просто что
+            # "resume=" где-то встречается), чтобы будущий откат на сырой
+            # раздел (например /dev/vda3 вместо mapper-устройства)
+            # действительно провалил эту проверку (финальное ревью, M2).
             machine.succeed(
                 'grep -q "resume=/dev/mapper/cryptswap" /proc/cmdline'
             )
           '';
         };
 
-        # Cheap (seconds, no VM): shellcheck of every script in bin/ and the
-        # bin/ai test with fakes (tests/ai-test.sh). Fine after every change:
-        # `nix build .#checks.x86_64-linux.scripts` or `make test`.
-        # (Was agent-sandbox-cli; the sandbox and its tests moved to the
-        # `agent-sandbox` branch on 2026-11-02.)
+        # Дёшево (секунды, без VM): shellcheck каждого скрипта в bin/ и тест
+        # bin/ai с подставными заглушками (tests/ai-test.sh). Подходит после
+        # каждой правки: `nix build .#checks.x86_64-linux.scripts` или
+        # `make test`.
+        # (Раньше называлась agent-sandbox-cli; песочница и её тесты
+        # переехали в ветку `agent-sandbox` 2026-11-02.)
         scripts =
           pkgs.runCommand "scripts-check"
             {
@@ -220,15 +227,15 @@
               touch $out
             '';
 
-        # Confirms Secure Boot works with this repo's exact
-        # boot.initrd.systemd.enable = true choice, via lanzaboote's own
-        # upstream test architecture (vendored, see
-        # modules/nixos/secure-boot-test/systemd-initrd.nix — that file's
-        # header comment has the full provenance + WHY writeup). Does NOT
-        # exercise disko-luks-btrfs.nix or secure-boot.nix — see
-        # docs/superpowers/specs/2026-08-10-secure-boot-design.md "Two
-        # Checks, Not One Combined Test". Module composition between those
-        # two is covered by evaluating .#mimir (`nix flake check --no-build`).
+        # Подтверждает, что Secure Boot работает именно с выбором этого
+        # репозитория boot.initrd.systemd.enable = true, через собственную
+        # апстримную тестовую архитектуру lanzaboote (вендорную, см.
+        # modules/nixos/secure-boot-test/systemd-initrd.nix — в
+        # заголовочном комментарии этого файла полное описание
+        # происхождения и «почему»). НЕ проверяет disko-luks-btrfs.nix и
+        # secure-boot.nix — см. docs/superpowers/specs/2026-08-10-secure-boot-design.md,
+        # раздел "Two Checks, Not One Combined Test". Композицию этих двух
+        # модулей покрывает вычисление .#mimir (`nix flake check --no-build`).
         secure-boot-signing = pkgs.testers.runNixOSTest {
           imports = [ ./modules/nixos/secure-boot-test/systemd-initrd.nix ];
           globalTimeout = 5 * 60;

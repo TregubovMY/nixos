@@ -1,19 +1,20 @@
-# Claude Code local state: worktrees created for isolated plan execution
-# (each is its own git worktree with its own .git pointer — must never be
-# committed into the parent repo, see superpowers:using-git-worktrees) and
-# machine-local permission settings.
+# Локальное состояние Claude Code: worktree'ы, созданные для изолированного
+# выполнения плана (каждый -- отдельный git worktree со своим указателем .git
+# -- никогда не должен коммититься в родительский репозиторий, см.
+# superpowers:using-git-worktrees) и локальные для машины настройки разрешений.
 .claude/
 
-# Local holding area for the flat configuration.nix/disko.nix/flake.nix/
-# home.nix files removed in this commit — kept on disk as a safety net
-# during the modular-restructure transition (system-plan.md §3), not meant
-# to be tracked (their removal is the actual, deliberate, committed state).
+# Локальное хранилище для плоских файлов configuration.nix/disko.nix/flake.nix/
+# home.nix, убранных в этом коммите — лежат на диске как страховка на время
+# перехода к модульной структуре (system-plan.md §3), отслеживать их не
+# предполагается (их удаление -- настоящее, осознанное, закоммиченное состояние).
 .trash/
 
-# nixos-rebuild build-vm / nix build -o result symlinks and the qcow2 disk
-# images they produce (see docs/superpowers/plans/
-# 2026-08-08-disk-boot-foundation.md, Task 3, Step 3-4: manual VM runs for
-# hibernate verification are throwaway build byproducts, never committed).
+# Симлинки result от nixos-rebuild build-vm / nix build -o result и образы
+# дисков qcow2, которые они создают (см. docs/superpowers/plans/
+# 2026-08-08-disk-boot-foundation.md, Task 3, Step 3-4: ручные запуски VM для
+# проверки гибернации -- одноразовые побочные продукты сборки, никогда не
+# коммитятся).
 result
 result-*
 *.qcow2

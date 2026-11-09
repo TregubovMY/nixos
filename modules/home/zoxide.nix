@@ -1,11 +1,12 @@
-# zoxide: fast `cd` by frecency (asked live 2026-10-19, "быстро переходить
-# по часто используемым папкам") -- `z <part-of-name>` jumps straight to a
-# previously-visited directory that matches, `zi` opens an fzf picker when
-# there's more than one match (fzf already on this system, base.nix). No
-# per-project config needed -- it just learns from normal `cd` usage over
-# time. Pairs with yazi (modules/home/yazi.nix, `y`) and LazyVim
-# (modules/home/neovim.nix) for the full "jump → browse → edit" flow asked
-# for in the same conversation.
+# zoxide: быстрый `cd` по частоте и давности (просили вживую 2026-10-19,
+# "быстро переходить по часто используемым папкам") -- `z <часть-имени>`
+# сразу переходит в ранее посещённый каталог, который совпадает, `zi`
+# открывает выбор через fzf, когда совпадений больше одного (fzf уже есть в
+# этой системе, base.nix). Настройка на проект не нужна -- он просто учится
+# на обычном использовании `cd` со временем. Работает в паре с yazi
+# (modules/home/yazi.nix, `y`) и LazyVim (modules/home/neovim.nix) для
+# полного потока «перейти → просмотреть → править», о котором просили в том
+# же разговоре.
 { ... }:
 {
   programs.zoxide = {

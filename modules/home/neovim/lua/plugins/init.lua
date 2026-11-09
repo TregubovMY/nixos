@@ -1,7 +1,7 @@
--- Real (not example/disabled) plugins file, unlike upstream starter's
--- lua/plugins/example.lua (which is disabled by its own `if true then
--- return {} end` and not meaningful to vendor). Kept empty on purpose:
--- lazy.nvim's `{ import = "plugins" }` imports every file under this
--- directory, not just this one -- language-specific specs get their own
--- file instead (see ./ruby.lua) to keep diffs self-contained.
+-- Настоящий (не пример/не отключённый) файл плагинов, в отличие от
+-- lua/plugins/example.lua в апстримном starter (он отключён собственным
+-- `if true then return {} end` и вендорить его нет смысла). Намеренно
+-- пустой: `{ import = "plugins" }` в lazy.nvim импортирует каждый файл в этом
+-- каталоге, а не только этот -- спецификации под конкретные языки получают
+-- собственный файл (см. ./ruby.lua), чтобы диффы были самодостаточными.
 return {}

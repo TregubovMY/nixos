@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests for bin/ai with fake `claude` and `agent-vm` that record how they were
-# called. Seconds, no VM: run by the `scripts` flake check and `make test`.
-# (The agent-sandbox wrapper tests live on the `agent-sandbox` branch.)
+# Тесты bin/ai с подставными `claude` и `agent-vm`, которые записывают, как их
+# вызвали. Секунды, без VM: запускается flake-проверкой `scripts` и `make test`.
+# (Тесты обёртки agent-sandbox живут в ветке `agent-sandbox`.)
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

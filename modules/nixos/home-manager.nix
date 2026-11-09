@@ -1,19 +1,20 @@
-# Enables home-manager as NixOS-module-integrated infrastructure (not
-# standalone `home-manager switch`) — matches system-plan.md §2's
-# architecture table ("привязка к NixOS-модулям"). Requires
-# home-manager.nixosModules.home-manager imported alongside this module at
-# the flake level (same pattern disko.nixosModules.disko already uses) —
-# this file only sets the options that module provides, it doesn't import
-# it itself. No per-user home-manager.users.<name> block here: that's
-# host-specific (a real username), same boundary users.users.* already has
-# in this repo — see docs/superpowers/specs/2026-08-11-home-manager-design.md.
+# Включает home-manager как инфраструктуру, встроенную в модули NixOS (а не
+# отдельный `home-manager switch`) — соответствует таблице архитектуры в
+# system-plan.md §2 («привязка к NixOS-модулям»). Требует, чтобы
+# home-manager.nixosModules.home-manager был импортирован рядом с этим
+# модулем на уровне flake (тот же шаблон, что уже использует
+# disko.nixosModules.disko) — этот файл лишь задаёт опции, которые
+# предоставляет тот модуль, сам он его не импортирует. Блока
+# home-manager.users.<имя> здесь нет: он зависит от хоста (настоящее имя
+# пользователя), та же граница, что уже есть у users.users.* в этом
+# репозитории — см. docs/superpowers/specs/2026-08-11-home-manager-design.md.
 {
-  # Reuses the host's own already-evaluated pkgs instead of importing
-  # nixpkgs a second time -- cheaper, and keeps nixpkgs.config.allowUnfree
-  # (set per-host, e.g. desktop-apps.nix-importing hosts) visible to
-  # home-manager's own packages too.
+  # Повторно использует уже вычисленные pkgs самого хоста вместо второго
+  # импорта nixpkgs -- дешевле, и nixpkgs.config.allowUnfree (задаётся на
+  # уровне хоста, например для хостов, импортирующих desktop-apps.nix)
+  # остаётся видимым и для собственных пакетов home-manager.
   home-manager.useGlobalPkgs = true;
-  # Installs home.packages into /etc/profiles/per-user/<name> (the modern,
-  # NixOS-module-integrated path) instead of the legacy ~/.nix-profile.
+  # Устанавливает home.packages в /etc/profiles/per-user/<имя> (современный
+  # путь, встроенный в модули NixOS) вместо устаревшего ~/.nix-profile.
   home-manager.useUserPackages = true;
 }

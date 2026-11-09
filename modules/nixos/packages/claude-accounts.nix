@@ -1,32 +1,33 @@
-# `claude` wrapper + `claude-use`: several Claude accounts, switched with
-# one command (design and file layout: the header of bin/claude-use).
+# Обёртка `claude` + `claude-use`: несколько аккаунтов Claude, переключаемых
+# одной командой (дизайн и раскладка файлов: заголовок bin/claude-use).
 #
-# The wrapper REPLACES the plain claude-code in PATH rather than sitting
-# next to it: every launcher (a shell, the Hyprland keybind, an IDE, an
-# orchestrator inside agent-vm) must pick the account the same way, and
-# a shell alias would only cover interactive zsh. It only exports
-# CLAUDE_CONFIG_DIR and execs the real binary -- no behaviour of claude-code
-# itself is changed. claude-code is taken from the `claudeCode` argument so
-# the VM and the host wrap the same store path.
+# Обёртка ЗАМЕНЯЕТ обычный claude-code в PATH, а не стоит рядом с ним: каждый
+# запускатель (шелл, бинд Hyprland, IDE, оркестратор внутри agent-vm) должен
+# выбирать аккаунт одним и тем же способом, а алиас шелла покрыл бы только
+# интерактивный zsh. Она лишь экспортирует CLAUDE_CONFIG_DIR и делает exec
+# настоящего бинаря -- никакое поведение самого claude-code не меняется.
+# claude-code берётся из аргумента `claudeCode`, чтобы VM и хост оборачивали
+# один и тот же store-путь.
 { pkgs, claudeCode ? pkgs.claude-code }:
 let
-  # Common settings for EVERY account, host and VM alike: merged into
-  # each account's settings.json before each launch (claude-use sync; these
-  # keys win, the account's other keys stay). Declarative on purpose: one
-  # place in git instead of editing settings.json per account by hand.
-  # - attribution: empty strings drop the "Co-Authored-By: Claude" trailer and
-  #   the PR footer; no session URL in commits (requested 2026-10-20).
-  # - model: Sonnet 5.5 by default.
-  # - permissions.defaultMode "auto": auto mode (a classifier approves routine
-  #   actions, asks on risky ones) instead of prompting for each.
-  # Browser for the agent (playwright MCP), registered in every account by
-  # claude-use sync (CLAUDE_BASE_MCP). Same on the host and in the VM:
-  # - Chromium from nixpkgs (the NixOS-compatible build), not Playwright's own
-  #   download;
-  # - headless unless there is a Wayland session (the host's Hyprland) -> a
-  #   visible window; PLAYWRIGHT_MCP_HEADLESS=1 forces headless even then.
-  #   (agent-sandbox, now on the `agent-sandbox` branch, also passed
-  #   --no-sandbox inside its podman container.)
+  # Общие настройки для КАЖДОГО аккаунта, и хоста, и VM: вливаются в
+  # settings.json каждого аккаунта перед каждым запуском (claude-use sync;
+  # эти ключи побеждают, остальные ключи аккаунта остаются). Декларативно
+  # намеренно: одно место в git вместо ручной правки settings.json по
+  # каждому аккаунту.
+  # - attribution: пустые строки убирают трейлер "Co-Authored-By: Claude" и
+  #   подпись в PR; никакого URL сессии в коммитах (запрошено 2026-10-20).
+  # - model: Sonnet 5.5 по умолчанию.
+  # - permissions.defaultMode "auto": режим auto (классификатор одобряет
+  #   рутинные действия, спрашивает о рискованных) вместо запроса по каждому.
+  # Браузер для агента (playwright MCP), регистрируется в каждом аккаунте
+  # через claude-use sync (CLAUDE_BASE_MCP). Одинаково на хосте и в VM:
+  # - Chromium из nixpkgs (сборка, совместимая с NixOS), а не собственная
+  #   загрузка Playwright;
+  # - headless, если нет сессии Wayland (Hyprland хоста) -> видимое окно;
+  #   PLAYWRIGHT_MCP_HEADLESS=1 принудительно включает headless и тогда.
+  #   (agent-sandbox, теперь в ветке `agent-sandbox`, ещё и передавала
+  #   --no-sandbox внутри своего контейнера podman.)
   playwrightMcp = pkgs.writeShellScript "playwright-mcp-launcher" ''
     args=(--executable-path ${pkgs.chromium}/bin/chromium)
     if [ -n "''${WAYLAND_DISPLAY:-}" ] && [ -z "''${PLAYWRIGHT_MCP_HEADLESS:-}" ]; then
@@ -44,18 +45,19 @@ let
     };
   });
 
-  # Permission lists of the base settings. Also exported (passthru below) so
-  # the agent VM can build its own, wider set from the same source instead of
-  # a copy that drifts (modules/nixos/agent-vm.nix).
+  # Списки разрешений базовых настроек. Также экспортируются (passthru ниже),
+  # чтобы VM агентов могла собрать из того же источника собственный, более
+  # широкий набор, а не копию, которая разъезжается (modules/nixos/agent-vm.nix).
   permissions = {
     defaultMode = "auto";
-    # Widened 2026-10-30: on the host the confirmations cost more time than
-    # they protected (requested). allow = routine local work: git that only
-    # touches local state, container tools, build/test/package tools, nix
-    # builds that do not switch the system, read-only inspection. ask is
-    # left ONLY for what leaves the machine or destroys uncommitted work
-    # (push, reset --hard, clean); deny (below) is unchanged and wins over
-    # everything, bypass mode included.
+    # Расширено 2026-10-30: на хосте подтверждения стоили больше времени, чем
+    # защищали (по просьбе). allow = рутинная локальная работа: git,
+    # затрагивающий только локальное состояние, инструменты контейнеров,
+    # инструменты сборки/тестов/пакетов, сборки nix, не переключающие
+    # систему, инспекция только для чтения. ask оставлен ТОЛЬКО для того, что
+    # покидает машину или уничтожает незакоммиченную работу (push, reset
+    # --hard, clean); deny (ниже) не менялся и побеждает всё, включая режим
+    # bypass.
     allow = [
       "Bash(git add:*)" "Bash(git commit:*)" "Bash(git stash:*)"
       "Bash(git switch:*)" "Bash(git checkout:*)" "Bash(git branch:*)"
@@ -74,15 +76,16 @@ let
       "Bash(journalctl:*)" "Bash(systemctl status:*)" "Bash(systemctl --user status:*)"
       "Bash(systemctl is-active:*)" "Bash(systemctl list-units:*)"
     ];
-    # ask = allowed only after the user confirms each time (deny > ask > allow).
+    # ask = разрешено только после подтверждения пользователем каждый раз
+    # (deny > ask > allow).
     ask = [
       "Bash(git push:*)" "Bash(git reset --hard:*)" "Bash(git clean:*)"
-      # Review 2026-11-02 (H4): docker/podman moved from allow to ask ON THE
-      # HOST. The host has a rootful docker socket (podman.nix) and the user
-      # is in its group, so `docker run --privileged -v /:/host` is root and
-      # sidesteps the deny on sudo/nixos-rebuild. The VM allows them again
-      # (modules/nixos/agent-vm.nix: containers are its purpose and its
-      # boundary is the hypervisor) and drops them from its ask list.
+      # Ревью 2026-11-02 (H4): docker/podman перенесены из allow в ask НА
+      # ХОСТЕ. У хоста rootful-сокет docker (podman.nix), а пользователь в
+      # его группе, так что `docker run --privileged -v /:/host` — это root, в
+      # обход запрета на sudo/nixos-rebuild. В VM они снова разрешены
+      # (modules/nixos/agent-vm.nix: контейнеры — её назначение, а её граница —
+      # гипервизор), и там они убраны из списка ask.
       "Bash(podman:*)" "Bash(docker:*)" "Bash(docker-compose:*)"
     ];
     deny = [
@@ -102,26 +105,31 @@ let
       sessionUrl = false;
     };
     model = "claude-sonnet-5-5";
-    # Self-updating npm install (host ~/.npm-global, the VM) follows the latest channel
-    # (chosen 2026-10-21 over "stable", which is ~1 week behind).
+    # Самообновляющаяся установка npm (хостовый ~/.npm-global, VM) следует
+    # каналу latest (выбран 2026-10-21 вместо "stable", который отстаёт
+    # примерно на неделю).
     autoUpdatesChannel = "latest";
-    # Permissions (2026-10-21). On the host they are the only line; in the
-    # agent VM its own managed settings replace them (agent-vm.nix). They apply in EVERY mode,
-    # bypass included (deny always wins). allow = only universal local git
-    # operations (read-only commands need no rule, language tools belong in
-    # the project's .claude/settings.json; the rest goes through auto mode);
-    # deny = what an agent must never do; ask = publishing and destructive/container
-    # commands, only after the user confirms.
-    # Arrays are replaced, not merged, by claude-use sync: this list wins
-    # over an account's own permissions.allow/deny.
+    # Разрешения (2026-10-21). На хосте это единственная линия защиты; в VM
+    # агентов их заменяют её собственные managed settings (agent-vm.nix).
+    # Действуют в КАЖДОМ режиме, включая bypass (deny всегда побеждает).
+    # allow = только универсальные локальные операции git (команды только
+    # для чтения правил не требуют, инструменты языков принадлежат
+    # .claude/settings.json проекта; остальное идёт через режим auto);
+    # deny = то, чего агент не должен делать никогда; ask = публикация и
+    # разрушающие/контейнерные команды, только после подтверждения
+    # пользователем.
+    # Массивы заменяются, а не сливаются, claude-use sync: этот список
+    # побеждает собственные permissions.allow/deny аккаунта.
     inherit permissions;
-    # Token diet (2026-10-20, analysis of session transcripts): the 1M window
-    # means autocompact only fires near 967K, so sessions grew to 400-960K and
-    # every call re-read all of it. Compact at ~370K instead; drop what is
-    # loaded into every request and never used (claude.ai-synced skills,
-    # connectors, the Artifact tool, rarely-used bundled skills).
-    # Raised 400K -> 500K on request (2026-11-02). The env var wins over
-    # /autocompact and autoCompactWindow, so this is THE place to change it
+    # Диета токенов (2026-10-20, анализ транскриптов сессий): окно в 1M
+    # означает, что автосжатие срабатывает только около 967K, поэтому сессии
+    # вырастали до 400-960K, и каждый вызов перечитывал всё это. Вместо
+    # этого сжимать около 370K; убрать то, что грузится в каждый запрос и
+    # никогда не используется (скиллы, синхронизируемые с claude.ai,
+    # коннекторы, инструмент Artifact, редко используемые встроенные скиллы).
+    # Поднято с 400K до 500K по просьбе (2026-11-02). Переменная окружения
+    # побеждает /autocompact и autoCompactWindow, так что менять нужно ИМЕННО
+    # здесь
     # (https://code.claude.com/docs/en/model-config.md#set-the-auto-compact-window).
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "500000";
     syncClaudeAiSkills = false;
@@ -158,8 +166,9 @@ pkgs.runCommand "claude-accounts" { passthru = { inherit permissions; playwright
   CLAUDE_CONFIG_DIR="$(@out@/bin/claude-use dir)" || exit 1
   export CLAUDE_CONFIG_DIR
   CLAUDE_BASE_SETTINGS=@base@ CLAUDE_BASE_MCP=@mcp@ PATH=@jq@/bin:$PATH @out@/bin/claude-use sync "$CLAUDE_CONFIG_DIR" || true
-  # npm install ($NPM_CONFIG_PREFIX or ~/.npm-global, writable -> Claude Code
-  # self-updates) wins over the immutable Nix store binary; absent -> Nix one.
+  # Установка npm ($NPM_CONFIG_PREFIX или ~/.npm-global, доступна на запись ->
+  # Claude Code обновляется сам) побеждает неизменяемый бинарь из store Nix;
+  # если её нет -- берётся бинарь Nix.
   npm_claude="''${NPM_CONFIG_PREFIX:-$HOME/.npm-global}/bin/claude"
   if [ -x "$npm_claude" ]; then exec "$npm_claude" "$@"; fi
   exec @claude@ "$@"

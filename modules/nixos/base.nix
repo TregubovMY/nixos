@@ -1,64 +1,67 @@
-# Base system layer, system-plan.md §5.1: what a laptop needs to be usable
-# right after the first boot, before any desktop/dev modules matter.
+# Базовый системный слой, system-plan.md §5.1: всё, что нужно ноутбуку,
+# чтобы им можно было пользоваться сразу после первой загрузки, ещё до
+# десктопных/dev-модулей.
 #
-# Found missing while preparing hosts/mimir for a real install
-# (2026-10-05): §5.1 listed networkmanager / bluez+blueman / base CLI
-# tools, but no module ever enabled them. `nix eval` of mimir-vm-full
-# showed networking.networkmanager.enable = false -- the VM rehearsals
-# never noticed because QEMU's wired virtio NIC works with the default
-# dhcpcd. On real hardware that means no Wi-Fi after install.
+# Найдено недостающим при подготовке hosts/mimir к настоящей установке
+# (2026-10-05): §5.1 перечислял networkmanager / bluez+blueman / базовые
+# CLI-утилиты, но ни один модуль их не включал. `nix eval` для
+# mimir-vm-full показал networking.networkmanager.enable = false —
+# репетиции в VM этого не заметили, потому что проводной virtio-адаптер
+# QEMU работает с dhcpcd по умолчанию. На настоящем железе это значит, что
+# после установки нет Wi-Fi.
 { config, pkgs, ... }:
 {
-  # NetworkManager, not plain wpa_supplicant (networking.wireless): Wi-Fi
-  # profiles via nmcli/nmtui and DMS's own network widget, which talks to
-  # NetworkManager over D-Bus. Wi-Fi passwords live in NM profiles
-  # (system-plan.md §6 table).
+  # NetworkManager, а не голый wpa_supplicant (networking.wireless):
+  # профили Wi-Fi через nmcli/nmtui и собственный сетевой виджет DMS,
+  # который общается с NetworkManager по D-Bus. Пароли Wi-Fi лежат в
+  # профилях NM (таблица в system-plan.md §6).
   networking.networkmanager.enable = true;
-  # Work VPN is OpenVPN (2026-10-06): the NM plugin lets an .ovpn file be
-  # imported once (`nmcli connection import type openvpn file work.ovpn`)
-  # and toggled like any connection, from DMS's network menu too. Coexists
-  # with Throne's TUN mode only if Throne's routing sends the work subnets
-  # and *.rnds.pro to "direct" (README, «Прокси и рабочий VPN»).
+  # Рабочий VPN — OpenVPN (2026-10-06): плагин NM позволяет один раз
+  # импортировать файл .ovpn (`nmcli connection import type openvpn file work.ovpn`)
+  # и переключать его как любое подключение, в том числе из сетевого меню
+  # DMS. Уживается с TUN-режимом Throne, только если маршрутизация Throne
+  # отправляет рабочие подсети и *.rnds.pro в "direct" (README, «Прокси и
+  # рабочий VPN»).
   networking.networkmanager.plugins = [ pkgs.networkmanager-openvpn ];
 
-  # nixos-facter (hosts/mimir, hardware.facter.reportPath) turns on
-  # dhcpcd per detected interface via networking.interfaces.<n>.useDHCP
-  # (nixpkgs nixos/modules/hardware/facter/networking/default.nix). With
-  # NetworkManager managing interfaces that would be a second DHCP client
-  # fighting it, so the facter DHCP part is switched off here. The option
-  # exists whether or not a host actually uses facter (the facter module
-  # is always part of nixpkgs' module list), so this is safe everywhere.
+  # nixos-facter (hosts/mimir, hardware.facter.reportPath) включает dhcpcd
+  # для каждого найденного интерфейса через networking.interfaces.<n>.useDHCP
+  # (nixpkgs nixos/modules/hardware/facter/networking/default.nix). Когда
+  # интерфейсами управляет NetworkManager, это второй DHCP-клиент, дерущийся
+  # с ним, поэтому часть facter про DHCP здесь выключена. Опция существует,
+  # использует ли хост facter на деле или нет (модуль facter всегда входит
+  # в список модулей nixpkgs), так что это безопасно везде.
   hardware.facter.detected.dhcp.enable = false;
 
-  # Bluetooth itself is enabled by facter when the report contains a
-  # bluetooth controller (facter/bluetooth.nix). blueman used to be the
-  # GUI for it (§5.1 explains why blueman and not overskride) -- removed
-  # 2026-10-19, reported live as a duplicate: blueman.enable also
-  # autostarts blueman-applet (NixOS's services.blueman module installs
-  # an /etc/xdg/autostart entry for it unconditionally), a second
-  # Bluetooth tray icon/menu next to DMS's own, which already has a full
-  # one (Services/BluetoothService.qml, Modals/BluetoothPairingModal.qml,
-  # Modules/ControlCenter/Details/BluetoothDetail.qml -- checked DMS's
-  # actual QML, not assumed) -- same "DMS replaces the standalone GUI"
-  # pattern already applied to waybar/mako/hyprlock/hyprpolkitagent in
-  # modules/nixos/hyprland.nix. bluetoothd itself (hardware.bluetooth,
-  # set by facter) is untouched -- DMS needs the daemon running to talk
-  # to over D-Bus, just not blueman's separate applet/GUI on top of it.
+  # Сам Bluetooth включается facter'ом, когда в отчёте есть bluetooth-
+  # контроллер (facter/bluetooth.nix). blueman раньше был GUI для него (§5.1
+  # объясняет, почему blueman, а не overskride) — убран 2026-10-19, замечен
+  # вживую как дубликат: blueman.enable ещё и безусловно запускает
+  # blueman-applet (модуль services.blueman в NixOS ставит запись в
+  # /etc/xdg/autostart), то есть вторую иконку/меню Bluetooth в трее рядом
+  # с собственным в DMS, где он уже полноценный (Services/BluetoothService.qml,
+  # Modals/BluetoothPairingModal.qml,
+  # Modules/ControlCenter/Details/BluetoothDetail.qml — проверен реальный
+  # QML DMS, а не предположено) — тот же шаблон «DMS заменяет отдельный
+  # GUI», уже применённый к waybar/mako/hyprlock/hyprpolkitagent в
+  # modules/nixos/hyprland.nix. Сам bluetoothd (hardware.bluetooth, задаётся
+  # facter) не тронут — DMS нужен работающий демон, с которым говорить по
+  # D-Bus, только без отдельного апплета/GUI blueman поверх него.
 
-  # Battery level and power profiles for the DMS bar (it reads both over
-  # D-Bus). power-profiles-daemon rather than TLP: they conflict, and
-  # power-profiles-daemon is what desktop shells, DMS included, can switch
-  # from the UI.
+  # Уровень батареи и профили питания для панели DMS (она читает оба по
+  # D-Bus). power-profiles-daemon, а не TLP: они конфликтуют, а
+  # power-profiles-daemon — то, что десктопные шеллы, включая DMS, умеют
+  # переключать из интерфейса.
   services.upower.enable = true;
   services.power-profiles-daemon.enable = true;
 
-  # Firmware updates (BIOS/EC/SSD) through LVFS: `fwupdmgr refresh &&
-  # fwupdmgr update`. Matters for a laptop, costs nothing when idle.
+  # Обновления прошивок (BIOS/EC/SSD) через LVFS: `fwupdmgr refresh &&
+  # fwupdmgr update`. Важно для ноутбука, в простое ничего не стоит.
   services.fwupd.enable = true;
 
-  # §5.1 base CLI. ripgrep/fd/git also come with home-manager's neovim
-  # module for the user, but they belong here too: they must work for root
-  # and in a TTY rescue session without home-manager.
+  # §5.1 базовые CLI. ripgrep/fd/git приходят и с модулем neovim из
+  # home-manager для пользователя, но и здесь им место: они должны работать
+  # для root и в аварийной сессии TTY без home-manager.
   environment.systemPackages = with pkgs; [
     git
     curl

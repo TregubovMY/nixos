@@ -1,27 +1,27 @@
-# Everything every machine of this repo shares. A machine is a folder
-# hosts/<name>/ with a configuration.nix that imports this file and sets
-# networking.hostName = "<name>"; plus its own facter.json (hardware
-# report, written by bin/install-host on that machine). flake.nix turns
-# every such folder into nixosConfigurations.<name>, so a laptop and a
-# work PC live side by side in git (2026-10-06; before, mimir was the only
-# host and the hardware report path was fixed).
+# Всё, что общее для каждой машины этого репозитория. Машина — это папка
+# hosts/<имя>/ с configuration.nix, который импортирует этот файл и
+# задаёт networking.hostName = "<имя>"; плюс свой facter.json (отчёт о
+# железе, его пишет bin/install-host на самой машине). flake.nix превращает
+# каждую такую папку в nixosConfigurations.<имя>, так что ноутбук и
+# рабочий ПК живут в git рядом (2026-10-06; раньше mimir был единственным
+# хостом, а путь к отчёту о железе был зафиксирован).
 #
-# History of the decisions below (facter instead of
-# hardware-configuration.nix, disk passed at install time, user without a
-# password, rehearsal findings): this file was hosts/mimir/configuration.nix
-# until 2026-10-06, see git history and docs/INSTALL.md.
+# История решений ниже (facter вместо hardware-configuration.nix, диск
+# передаётся при установке, пользователь без пароля, находки репетиций):
+# до 2026-10-06 этот файл был hosts/mimir/configuration.nix, см. историю git
+# и docs/INSTALL.md.
 { config, lib, pkgs, ... }:
 let
-  # This machine's hardware report, next to its configuration.nix.
+  # Отчёт о железе этой машины, рядом с её configuration.nix.
   hostFacter = ./. + "/${config.networking.hostName}/facter.json";
 in
 {
   imports = [
-    ./disk-config.nix # shared layout, the disk itself is chosen at install time
-    ../modules/nixos/secure-boot.nix # not boot.nix — lanzaboote
-      # replaces systemd-boot rather than layering on it (secure-boot.nix
-      # itself force-disables boot.loader.systemd-boot.enable); mimir
-      # wants Secure Boot per system-plan.md §2/§4.
+    ./disk-config.nix # общая раскладка, сам диск выбирается при установке
+    ../modules/nixos/secure-boot.nix # не boot.nix — lanzaboote
+      # заменяет systemd-boot, а не накладывается поверх него (secure-boot.nix
+      # сам принудительно отключает boot.loader.systemd-boot.enable); mimir
+      # нужен Secure Boot по system-plan.md §2/§4.
     ../modules/nixos/base.nix
     ../modules/nixos/desktop-apps.nix
     ../modules/nixos/claude-managed.nix
@@ -31,84 +31,86 @@ in
     ../modules/nixos/nix-settings.nix
     ../modules/nixos/dev-databases.nix
     ../modules/nixos/podman.nix
-    ../modules/nixos/agent-vm.nix # microVM with Docker for agents, internet only via a filtering proxy
-    ../modules/nixos/diagnostics.nix # longer journal, ssh caller tracing, Bitwarden log -> journal
+    ../modules/nixos/agent-vm.nix # microVM с Docker для агентов, интернет только через фильтрующий прокси
+    ../modules/nixos/diagnostics.nix # журнал подольше, трассировка вызывающего ssh, лог Bitwarden -> журнал
     ../modules/nixos/home-manager.nix
     ../modules/nixos/nix-ld.nix
     ../modules/nixos/notebooklm-tooling.nix
-    ../modules/nixos/remote-access.nix # ssh + remote-screen (vnc) + LocalSend ports
+    ../modules/nixos/remote-access.nix # ssh + удалённый экран (vnc) + порты LocalSend
   ];
 
-  # Only present after bin/install-host has run on the machine. Without it
-  # the host still evaluates (so `nix flake check` works before install),
-  # but the initrd would lack the real storage drivers -- hence the warning,
-  # and bin/install-host refuses to continue if the report wasn't produced.
+  # Появляется только после запуска bin/install-host на машине. Без него
+  # хост всё равно вычисляется (так что `nix flake check` работает до
+  # установки), но в initrd не будет настоящих драйверов накопителей — отсюда
+  # предупреждение, а bin/install-host отказывается продолжать, если отчёт
+  # не был создан.
   hardware.facter.reportPath = lib.mkIf (builtins.pathExists hostFacter) hostFacter;
   warnings = lib.optional (!builtins.pathExists hostFacter)
     "hosts/${config.networking.hostName}/facter.json is missing: run bin/install-host on that machine (it writes the hardware report).";
 
-  # SPICE guest agent daemon, only when the facter report says this is a
-  # QEMU/KVM guest (the VM rehearsal, docs/INSTALL.md) — never on the
-  # real laptop. Gives host<->VM clipboard and display hints. Limitation:
-  # the upstream agent only speaks the X11 clipboard; under Hyprland that
-  # means copying host→VM works, VM→host often doesn't (needs a Wayland
-  # fork of spice-vdagent, not in nixpkgs). The per-session spice-vdagent
-  # client is already installed (pulled in by virt-manager) and starts via
-  # its XDG autostart entry.
+  # Демон гостевого агента SPICE — только когда отчёт facter говорит, что это
+  # гость QEMU/KVM (репетиция в VM, docs/INSTALL.md), и никогда на
+  # настоящем ноутбуке. Даёт общий буфер обмена хост<->VM и подсказки по
+  # дисплею. Ограничение: апстримный агент говорит только с буфером
+  # обмена X11; под Hyprland это значит, что копирование хост→VM работает,
+  # а VM→хост часто нет (нужен Wayland-форк spice-vdagent, его нет в
+  # nixpkgs). Клиент spice-vdagent для сессии уже установлен (притянут
+  # virt-manager) и запускается через свою XDG-запись автозапуска.
   services.spice-vdagentd.enable = config.hardware.facter.detected.virtualisation.qemu.enable;
 
-  # Stays false here on purpose -- this is the shared default for ANY
-  # host, including one that hasn't been installed yet, and
-  # download.jetbrains.com's HTTP 451 (desktop-apps.nix's own comment)
-  # hits before that host's Throne is even configured. Found live
-  # 2026-10-19: had briefly set this to `true` HERE instead of per-host,
-  # which would have broken RubyMine's fetch on every future fresh
-  # install the moment it reaches the first full build -- moved to
-  # hosts/demiurge/configuration.nix instead, the one host that actually
-  # has Throne running right now. A new host re-enables it there too,
-  # once ITS Throne is set up (docs/INSTALL.md step 5).
+  # Здесь намеренно остаётся false — это общее значение по умолчанию для ЛЮБОГО
+  # хоста, в том числе ещё не установленного, а HTTP 451 от
+  # download.jetbrains.com (комментарий в самом desktop-apps.nix)
+  # случается раньше, чем на этом хосте вообще настроен Throne. Найдено вживую
+  # 2026-10-19: ненадолго выставил здесь `true` вместо настройки на уровне
+  # хоста, что сломало бы загрузку RubyMine на каждой будущей чистой
+  # установке в момент первой полной сборки — перенесено в
+  # hosts/demiurge/configuration.nix, единственный хост, где Throne сейчас
+  # действительно работает. Новый хост включает это там же, как только
+  # настроен ЕГО Throne (docs/INSTALL.md, шаг 5).
   #
-  # lib.mkDefault, not a plain assignment -- a host file setting this to
-  # `true` at the same (normal) priority as this one would otherwise be a
-  # flat conflict ("has conflicting definition values"), caught live by
-  # `nixos-rebuild dry-build` (NOT by `nix flake check --no-build`, which
-  # stayed green through the same conflict -- worth remembering: a bool
-  # option set in two places needs dry-build, not just check, to catch).
+  # lib.mkDefault, а не обычное присваивание — файл хоста, задающий здесь
+  # `true` с тем же (обычным) приоритетом, иначе дал бы прямой конфликт
+  # ("has conflicting definition values"), пойманный вживую
+  # `nixos-rebuild dry-build` (а НЕ `nix flake check --no-build`, который
+  # остался зелёным при том же конфликте — стоит запомнить: bool-опция,
+  # заданная в двух местах, ловится dry-build, а одного check мало).
   desktopApps.rubymine.enable = lib.mkDefault false;
 
-  # lib.mkDefault so a host can switch it off (same reason as rubymine above).
+  # lib.mkDefault, чтобы хост мог это выключить (причина та же, что у rubymine выше).
   agentVm.enable = lib.mkDefault true;
 
   time.timeZone = "Europe/Moscow";
   i18n.defaultLocale = "ru_RU.UTF-8";
 
-  # Required because desktop-apps.nix pulls in unfree packages (RubyMine,
-  # Chrome, VSCode, Postman) and flake.nix's allowUnfree = true only
-  # applies to its own loose `pkgs` instance (packages.${system}), not to
-  # any nixosSystem call — see system-plan.md §2.
+  # Нужно, потому что desktop-apps.nix тянет unfree-пакеты (RubyMine,
+  # Chrome, VSCode, Postman), а allowUnfree = true во flake.nix
+  # действует только на его собственный «свободный» экземпляр `pkgs`
+  # (packages.${system}), но не на какой-либо вызов nixosSystem — см.
+  # system-plan.md §2.
   nixpkgs.config.allowUnfree = true;
 
-  # Gap mimir-vm-full's rehearsal found live: modules/home/shell.nix's
-  # programs.zsh.enable (home-manager level) configures zsh but doesn't
-  # register it in /etc/shells, which users.users.<name>.shell needs --
-  # harmless to set now even before a real user exists, and one less
-  # thing to remember at real-install time.
+  # Пробел, найденный вживую репетицией mimir-vm-full: programs.zsh.enable
+  # из modules/home/shell.nix (уровень home-manager) настраивает zsh, но не
+  # регистрирует его в /etc/shells, а это нужно для users.users.<имя>.shell —
+  # выставить это безвредно уже сейчас, даже пока реального пользователя нет,
+  # и одной вещью меньше, о которой надо помнить при настоящей установке.
   programs.zsh.enable = true;
 
-  # No password here on purpose (see header): bin/install-host runs
-  # `passwd max` inside the freshly installed system. mutableUsers stays at
-  # its default (true), so that password survives later rebuilds. Root has
-  # no password at all -- nixos-install --no-root-passwd -- admin is via
-  # sudo from wheel.
+  # Пароля здесь нет намеренно (см. заголовок): bin/install-host запускает
+  # `passwd max` внутри только что установленной системы. mutableUsers
+  # остаётся по умолчанию (true), так что этот пароль переживает последующие
+  # пересборки. У root пароля нет вовсе — nixos-install --no-root-passwd —
+  # администрирование через sudo из группы wheel.
   users.users.max = {
     isNormalUser = true;
-    # networkmanager: manage Wi-Fi without sudo (base.nix);
-    # libvirtd: virt-manager without sudo (desktop-apps.nix §5.9);
-    # input: DMS's Caps Lock OSD reads input devices. `dms setup` otherwise
-    # runs `sudo usermod -aG input` itself (DMS core/cmd/dms/commands_setup.go,
-    # ensureInputGroup) -- found live in the VM rehearsal as a seemingly hung
-    # setup waiting for a sudo password, and an imperative usermod would be
-    # undone by the next rebuild anyway.
+    # networkmanager: управлять Wi-Fi без sudo (base.nix);
+    # libvirtd: virt-manager без sudo (desktop-apps.nix §5.9);
+    # input: OSD Caps Lock в DMS читает устройства ввода. Иначе `dms setup`
+    # сам запускает `sudo usermod -aG input` (DMS core/cmd/dms/commands_setup.go,
+    # ensureInputGroup) — найдено вживую при репетиции в VM как внешне
+    # зависшая настройка, ждущая пароль sudo, а императивный usermod всё
+    # равно был бы отменён следующей пересборкой.
     extraGroups = [ "wheel" "networkmanager" "libvirtd" "input" ];
     shell = pkgs.zsh;
   };
@@ -133,5 +135,5 @@ in
     home.stateVersion = "24.05";
   };
 
-  system.stateVersion = "24.05"; # matches every other host in this repo
+  system.stateVersion = "24.05"; # как у всех остальных хостов этого репозитория
 }

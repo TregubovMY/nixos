@@ -1,31 +1,34 @@
 #!/usr/bin/env bash
-# Install one machine of this repo from the NixOS installer ISO. Run from
-# the repo root as the ISO's `nixos` user (passwordless sudo), network up:
+# Установить одну машину этого репозитория с установочного ISO NixOS. Запускать
+# из корня репозитория от пользователя `nixos` ISO (sudo без пароля), при
+# поднятой сети:
 #
-#   bin/install-host <machine-name> /dev/<disk>      e.g. mimir /dev/nvme0n1
+#   bin/install-host <имя-машины> /dev/<диск>      например mimir /dev/nvme0n1
 #
-# Machines are folders hosts/<name>/ (flake.nix finds them). A name with
-# no folder yet gets one created here -- a configuration.nix that imports
-# hosts/common.nix and sets the hostname -- so a work PC next to the laptop
-# needs no hand-written Nix. Docs: docs/INSTALL.md.
+# Машины -- это папки hosts/<имя>/ (flake.nix их находит). Для имени, у
+# которого папки ещё нет, она создаётся здесь -- configuration.nix, который
+# импортирует hosts/common.nix и задаёт имя хоста -- так что рабочему ПК рядом
+# с ноутбуком не нужен вручную написанный Nix. Документация: docs/INSTALL.md.
 #
-# Steps, and why each is here rather than in Nix:
-# 1. nixos-facter -> hosts/<name>/facter.json: the hardware report replacing
-#    a hand-made hardware-configuration.nix (hosts/common.nix). `git add`ed
-#    because flakes only see tracked files.
-# 2. disko destroy,format,mount on the given disk, with the disk and the
-#    swap size passed as --argstr (hosts/disk-config.nix): swap = RAM + 2G,
-#    computed here from /proc/meminfo, so hibernate fits on any machine.
-# 3. nixos-install with the sbctl-keys retry from the VM rehearsals:
-#    lanzaboote signs the bootloader during nixos-install, so on a fresh
-#    disk the first attempt fails exactly there; keys are created in /mnt
-#    and it runs again. --no-root-passwd: root stays locked, admin via sudo.
-# 4. `passwd max` inside the installed system -- typed by a human, never
-#    stored in the repo.
-# 5. Copies the repo, including the new facter.json and host folder, to
-#    /home/max/code/nixos (the ISO's copy lives in RAM).
-# Secure Boot enrollment (`sbctl enroll-keys`) is left for after the first
-# boot; the script prints the remaining steps.
+# Шаги и почему каждый из них здесь, а не в Nix:
+# 1. nixos-facter -> hosts/<имя>/facter.json: отчёт о железе, заменяющий
+#    вручную написанный hardware-configuration.nix (hosts/common.nix).
+#    Делается `git add`, потому что flake'и видят только отслеживаемые файлы.
+# 2. disko destroy,format,mount на указанном диске, с диском и размером swap,
+#    переданными как --argstr (hosts/disk-config.nix): swap = RAM + 2G,
+#    вычисляется здесь из /proc/meminfo, так что гибернация помещается на
+#    любой машине.
+# 3. nixos-install с повтором после создания ключей sbctl, найденным при
+#    репетициях в VM: lanzaboote подписывает загрузчик во время
+#    nixos-install, поэтому на свежем диске первая попытка падает именно
+#    там; ключи создаются в /mnt, и запуск повторяется. --no-root-passwd: root
+#    остаётся заблокированным, администрирование через sudo.
+# 4. `passwd max` внутри установленной системы -- вводится человеком, никогда
+#    не хранится в репозитории.
+# 5. Копирует репозиторий, включая новые facter.json и папку хоста, в
+#    /home/max/code/nixos (копия на ISO живёт в RAM).
+# Регистрация Secure Boot (`sbctl enroll-keys`) оставлена на после первой
+# загрузки; скрипт печатает оставшиеся шаги.
 set -euo pipefail
 
 DISKO_REV="ff8702b4de27f72b4c78573dfb89ec74e36abdf1"
@@ -42,8 +45,8 @@ case "$host" in
 esac
 [ -b "$disk" ] || die "$disk is not a block device"
 [ -f flake.nix ] && [ -f hosts/common.nix ] || die "run from the nixos repo root"
-# lanzaboote/systemd-boot need a UEFI boot; a legacy-BIOS boot of the ISO
-# would get all the way to the bootloader step and fail there.
+# lanzaboote/systemd-boot нужна загрузка через UEFI; загрузка ISO в режиме
+# legacy-BIOS дошла бы до шага загрузчика и упала бы именно там.
 [ -d /sys/firmware/efi ] || die "the ISO was not booted in UEFI mode"
 
 hostdir="hosts/$host"
@@ -51,9 +54,9 @@ if [ ! -f "$hostdir/configuration.nix" ]; then
   echo "==> New machine '$host': creating $hostdir/configuration.nix"
   mkdir -p "$hostdir"
   cat > "$hostdir/configuration.nix" <<EOF
-# Machine "$host". Everything shared lives in ../common.nix; this file only
-# names the machine. Its hardware report, ./facter.json, is written by
-# bin/install-host on the machine itself and committed.
+# Машина "$host". Всё общее лежит в ../common.nix; этот файл только даёт
+# имя машине. Её отчёт о железе, ./facter.json, пишет bin/install-host на самой
+# машине, и он коммитится.
 {
   imports = [ ../common.nix ];
   networking.hostName = "$host";
@@ -72,11 +75,12 @@ read -r -p "Type the disk path again to confirm ($disk): " confirm
 [ "$confirm" = "$disk" ] || die "confirmation did not match, nothing touched"
 
 echo "==> 1/5 Hardware report (nixos-facter) -> $hostdir/facter.json"
-# --inputs-from . : nixos-facter from this flake's pinned nixpkgs, i.e. the
-# same version whose hardware.facter modules will read the report. Built
-# as the invoking user and only *run* as root: root evaluating a flake in
-# a git checkout owned by another user can trip git's "dubious ownership"
-# check. facter itself needs root to read SMBIOS/PCI details.
+# --inputs-from . : nixos-facter из закреплённого nixpkgs этого flake, то есть
+# той же версии, чьи модули hardware.facter будут читать отчёт. Собирается от
+# вызывающего пользователя и только *запускается* от root: root, вычисляющий
+# flake в git-чекауте другого владельца, может споткнуться о проверку git
+# "dubious ownership". Сам facter нуждается в root, чтобы читать данные
+# SMBIOS/PCI.
 facter_out="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#nixos-facter)"
 sudo "$facter_out/bin/nixos-facter" -o "$hostdir/facter.json"
 sudo chown "$(id -u):$(id -g)" "$hostdir/facter.json"
@@ -84,8 +88,8 @@ sudo chown "$(id -u):$(id -g)" "$hostdir/facter.json"
 git add "$hostdir/facter.json"
 
 echo "==> 2/5 Partitioning $disk (disko: LUKS + btrfs; you'll set the LUKS passphrase)"
-# --yes-wipe-all-disks: the human already confirmed above by retyping the
-# path; disko's own prompt would only ask the same question again.
+# --yes-wipe-all-disks: человек уже подтвердил выше повторным вводом пути;
+# собственный запрос disko лишь задал бы тот же вопрос снова.
 sudo NIX_CONFIG="$NIX_CONFIG" nix run "github:nix-community/disko/${DISKO_REV}" -- \
   --mode destroy,format,mount --yes-wipe-all-disks \
   --argstr device "$disk" \
@@ -94,10 +98,10 @@ sudo NIX_CONFIG="$NIX_CONFIG" nix run "github:nix-community/disko/${DISKO_REV}" 
 
 echo "==> 3/5 nixos-install .#$host (first attempt may fail at the bootloader step -- expected)"
 if ! sudo NIX_CONFIG="$NIX_CONFIG" nixos-install --no-root-passwd --flake ".#$host"; then
-  # Review 2026-11-02: the first install fails for other reasons too
-  # (network, eval, disk space). Only the "no Secure Boot keys yet" case is
-  # fixed by creating them; if keys already exist, the failure is something
-  # else and a blind retry would hide it.
+  # Ревью 2026-11-02: первая установка падает и по другим причинам
+  # (сеть, eval, место на диске). Создание ключей лечит только случай «ключей
+  # Secure Boot ещё нет»; если ключи уже есть, причина в чём-то другом, и
+  # слепой повтор скрыл бы её.
   if sudo test -d /mnt/var/lib/sbctl/keys; then
     echo "nixos-install failed and Secure Boot keys already exist in /mnt -- not a missing-keys problem, read the error above." >&2
     exit 1
@@ -115,7 +119,7 @@ done
 echo "==> 5/5 Copying this repo (with $hostdir) to /home/max/code/nixos"
 sudo mkdir -p /mnt/home/max/code
 sudo cp -a . /mnt/home/max/code/nixos
-# max's uid/gid as the installed system sees them, not the ISO's.
+# uid/gid пользователя max так, как их видит установленная система, а не ISO.
 owner="$(sudo nixos-enter --root /mnt -c 'echo "$(id -u max):$(id -g max)"' | tail -n1)"
 sudo chown -R "$owner" /mnt/home/max/code
 

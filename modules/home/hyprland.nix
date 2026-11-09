@@ -1,115 +1,121 @@
-# Real Hyprland desktop config -- now built on DankMaterialShell (DMS), a
-# Quickshell-based desktop shell, per explicit user request after
-# hand-styled waybar/mako/hyprlock iterations were repeatedly flagged as
-# "выглядит плохо/пусто". DMS replaces waybar, mako, hyprlock, hypridle,
-# fuzzel, and the polkit agent as one integrated system (confirmed
-# against DankMaterialShell's own README: "It replaces waybar, swaylock,
-# swayidle, mako, fuzzel, polkit, and everything else you'd normally
-# stitch together") -- see docs/REFERENCE.md «Hyprland + DankMaterialShell (DMS)» (the plan file tingly-doodling-phoenix.md was never committed)
-# for the fuller discussion (why not end-4/dots-hyprland directly: that
-# repo is an Arch/AUR-specific installer with configs for apps we don't
-# use, not portable to NixOS; DMS ships real nixosModules/homeModules
-# under distro/nix/, fetched and read in full before wiring this in).
+# Настоящий конфиг рабочего стола Hyprland -- теперь на основе DankMaterialShell
+# (DMS), десктоп-шелла на Quickshell, по явной просьбе пользователя после
+# того, как вручную стилизованные итерации waybar/mako/hyprlock неоднократно
+# отмечались как "выглядит плохо/пусто". DMS заменяет waybar, mako, hyprlock,
+# hypridle, fuzzel и агента polkit как одну интегрированную систему
+# (подтверждено собственным README DankMaterialShell: "It replaces waybar,
+# swaylock, swayidle, mako, fuzzel, polkit, and everything else you'd
+# normally stitch together") -- см. docs/REFERENCE.md «Hyprland + DankMaterialShell (DMS)»
+# (файл плана tingly-doodling-phoenix.md так и не был закоммичен)
+# для более полного обсуждения (почему не end-4/dots-hyprland напрямую: тот
+# репозиторий -- установщик, специфичный для Arch/AUR, с конфигами для
+# приложений, которыми мы не пользуемся, не переносимый на NixOS; DMS
+# поставляет настоящие nixosModules/homeModules в distro/nix/, скачанные и
+# прочитанные целиком перед подключением).
 #
-# IMPORTANT — deliberately NOT using home-manager's own
-# wayland.windowManager.hyprland module at all, even just for its
-# systemd.enable session-target wiring. Checked live: that module claims
-# xdg.configFile."hypr/hyprland.conf"/".lua" as a home-manager-managed
-# (read-only, Nix-store-symlinked) file the moment `enable = true` is
-# set, REGARDLESS of whether settings/extraConfig are populated -- its
-# own `config` block sets xdg.configFile unconditionally under
-# `mkIf cfg.enable`. DMS's own `dms setup` CLI (interactive, run once
-# after first login) needs to WRITE ~/.config/hypr/hyprland.lua and
-# ~/.config/hypr/dms/*.lua (colors/outputs/layout/cursor/binds/
-# binds-user/windowrules) itself and keep them DMS-managed from then on
-# (confirmed via DMS's own docs/Hyprland_Lua_Migration.md, fetched and
-# read in full) -- a Nix-owned symlink there would block that outright.
-# So this repo leaves ~/.config/hypr/ entirely unmanaged by Nix/home-
-# manager, fully owned by DMS. Same "genuinely impure, accepted"
-# category as LazyVim's lazy.nvim bootstrap in modules/home/neovim.nix,
-# one step further (not even a Nix-vendored starting point -- DMS
-# bootstraps the whole directory from nothing via `dms setup`).
+# ВАЖНО — намеренно НЕ используется собственный модуль home-manager
+# wayland.windowManager.hyprland вообще, даже ради одной только обвязки
+# systemd.enable для целей сессии. Проверено вживую: тот модуль
+# забирает xdg.configFile."hypr/hyprland.conf"/".lua" как управляемый
+# home-manager файл (только для чтения, симлинк в store Nix) в момент
+# `enable = true`, НЕЗАВИСИМО от того, заполнены ли settings/extraConfig --
+# его собственный блок `config` задаёт xdg.configFile безусловно под
+# `mkIf cfg.enable`. Собственному CLI `dms setup` у DMS (интерактивный,
+# запускается один раз после первого входа) нужно САМОМУ ЗАПИСЫВАТЬ
+# ~/.config/hypr/hyprland.lua и ~/.config/hypr/dms/*.lua (colors/outputs/
+# layout/cursor/binds/binds-user/windowrules) и дальше оставлять их под
+# управлением DMS (подтверждено собственным docs/Hyprland_Lua_Migration.md
+# у DMS, скачанным и прочитанным целиком) -- симлинк под управлением Nix
+# там просто заблокировал бы это. Поэтому этот репозиторий вообще не
+# управляет ~/.config/hypr/ через Nix/home-manager, он целиком принадлежит
+# DMS. Та же категория «по-настоящему нечисто, принято», что и bootstrap
+# lazy.nvim у LazyVim в modules/home/neovim.nix, но на шаг дальше (нет даже
+# вендорной в Nix отправной точки -- DMS создаёт весь каталог с нуля через
+# `dms setup`).
 #
-# Correction, found live: `dms setup` itself asks "Use systemd for
-# session management?" and defaults to/recommends Yes -- when answered
-# Yes (as it was here), the config it deploys expects a real `dms.service`
-# systemd user unit to exist and starts DMS through it, not via a plain
-# exec-once. Originally left programs.dank-material-shell.systemd.enable
-# off on the theory that DMS would launch itself directly with no
-# systemd involved -- wrong for the systemd-managed path `dms setup`
-# actually offers and this session used. Symptom was a real blank
-# Hyprland session (bare cursor, DMS never appeared) because Hyprland's
-# generated config tried to start a systemd unit that didn't exist.
-# Enabled below to match.
+# Поправка, найдено вживую: сам `dms setup` спрашивает "Use systemd for
+# session management?" и по умолчанию рекомендует Yes -- когда ответ Yes
+# (как здесь), развёрнутый им конфиг ожидает существования настоящего
+# пользовательского юнита systemd `dms.service` и запускает DMS через него,
+# а не простым exec-once. Первоначально programs.dank-material-shell.systemd.enable
+# оставляли выключенным в предположении, что DMS запустится сам напрямую, без
+# systemd -- это было неверно для пути под управлением systemd, который `dms
+# setup` на деле предлагает и которым пользовались в этой сессии. Симптомом
+# была настоящая пустая сессия Hyprland (голый курсор, DMS так и не появился),
+# потому что сгенерированный конфиг Hyprland пытался запустить несуществующий
+# юнит systemd. Включено ниже для соответствия.
 #
-# Second correction, found live after the above fix still produced a
-# blank session on the NEXT boot: enabling programs.dank-material-shell's
-# own systemd service isn't enough by itself. `dms setup`'s generated
-# ~/.config/hypr/hyprland.lua execs
-# `systemctl --user start hyprland-session.target` on startup (confirmed
-# by grepping the actual deployed file) -- the exact target
-# wayland.windowManager.hyprland's own systemd.enable used to create
-# (back when this module still used that module, before the
-# xdg.configFile conflict above). Removing that module also removed the
-# target definition, but DMS's own generated config still assumes it
-# exists -- `systemctl --user start` on a target with no unit file just
-# fails silently, so dms.service (WantedBy = graphical-session.target,
-# the default) never gets pulled in. Fix: recreate ONLY the target unit
-# itself here (not the whole conflicting module) -- BindsTo
-# graphical-session.target, same shape
-# wayland.windowManager.hyprland's own module used internally, so
-# DMS's exec-once line has something real to start.
-# Still needed under UWSM (checked 2026-11-02): DMS's generated
-# ~/.config/hypr/hyprland.lua still runs `systemctl --user start
-# hyprland-session.target`; with UWSM already owning graphical-session.target
-# the BindsTo is a no-op, the unit just has to exist.
+# Вторая поправка, найдено вживую после того, как исправление выше всё равно
+# дало пустую сессию при СЛЕДУЮЩЕЙ загрузке: включения собственной службы
+# systemd у programs.dank-material-shell самого по себе недостаточно.
+# Сгенерированный `dms setup` файл ~/.config/hypr/hyprland.lua при запуске
+# выполняет `systemctl --user start hyprland-session.target` (подтверждено
+# grep'ом по реально развёрнутому файлу) -- именно ту цель, которую раньше
+# создавал собственный systemd.enable у wayland.windowManager.hyprland (когда
+# этот модуль ещё использовался, до описанного выше конфликта xdg.configFile).
+# Удаление того модуля убрало и определение цели, но собственный
+# сгенерированный конфиг DMS по-прежнему предполагает, что она существует --
+# `systemctl --user start` для цели без файла юнита просто молча
+# проваливается, поэтому dms.service (WantedBy = graphical-session.target, по
+# умолчанию) так и не подтягивается. Исправление: воссоздать ЗДЕСЬ ТОЛЬКО сам
+# юнит цели (а не весь конфликтующий модуль) -- BindsTo
+# graphical-session.target, той же формы, что собственный модуль
+# wayland.windowManager.hyprland использовал внутри, чтобы строке exec-once у
+# DMS было что настоящее запускать.
+# Всё ещё нужно под UWSM (проверено 2026-11-02): сгенерированный DMS
+# ~/.config/hypr/hyprland.lua по-прежнему выполняет `systemctl --user start
+# hyprland-session.target`; когда UWSM уже владеет graphical-session.target,
+# BindsTo ничего не делает, юнит просто должен существовать.
 { config, lib, pkgs, ... }:
 {
-  # quickshell itself comes from home-manager's own programs.quickshell
-  # module (confirmed present at this repo's pinned home-manager rev) --
-  # programs.dank-material-shell's own home.nix sets
-  # programs.quickshell.enable = true automatically, so it isn't
-  # separately enabled here.
+  # сам quickshell приходит из собственного модуля programs.quickshell у
+  # home-manager (подтверждено наличие в закреплённой ревизии home-manager
+  # этого репозитория) -- home.nix у programs.dank-material-shell сам
+  # автоматически ставит programs.quickshell.enable = true, поэтому отдельно
+  # здесь он не включается.
   programs.dank-material-shell = {
     enable = true;
     systemd.enable = true;
   };
 
-  # Self-healing for a known, still-unfixed upstream crash class (reported
-  # live 2026-10-18, confirmed against github.com/AvengeMedia/
-  # DankMaterialShell/issues/1468 and github.com/hyprwm/Hyprland/issues/8847,
-  # plus the still-open "FALLBACK pseudo-monitor on resume" reports in
-  # omarchy's issue tracker): DMS's Quickshell lock surface can crash when
-  # Hyprland recreates its transient FALLBACK output during monitor
-  # teardown/re-init around suspend/resume, and Hyprland's own lock
-  # protocol then deliberately refuses to silently drop the lock when its
-  # client dies (a real security feature, not a bug) -- showing its
-  # built-in "Oopsie daisy... lockscreen app died" fallback screen until
-  # someone runs `hyprctl eval 'hl.clear_crashed_lockscreen()'` from another
-  # TTY. dms.service already has Restart=on-failure (its own home-manager
-  # module default), so DMS itself comes back up fine; what doesn't recover
-  # on its own is Hyprland's separate, compositor-level "locked, client
-  # died" state, which is why the black screen persists even after DMS
-  # restarts.
+  # Самовосстановление после известного, всё ещё не исправленного класса
+  # падений в апстриме (сообщено вживую 2026-10-18, подтверждено
+  # github.com/AvengeMedia/DankMaterialShell/issues/1468 и
+  # github.com/hyprwm/Hyprland/issues/8847, а также всё ещё открытыми
+  # сообщениями о "FALLBACK pseudo-monitor on resume" в трекере omarchy):
+  # поверхность блокировки Quickshell у DMS может упасть, когда Hyprland
+  # пересоздаёт свой временный вывод FALLBACK во время разрушения/повторной
+  # инициализации мониторов вокруг suspend/resume, а собственный протокол
+  # блокировки Hyprland тогда намеренно отказывается молча снимать блокировку,
+  # когда её клиент умирает (настоящая функция безопасности, а не баг) --
+  # показывая встроенный запасной экран "Oopsie daisy... lockscreen app died",
+  # пока кто-то не выполнит `hyprctl eval 'hl.clear_crashed_lockscreen()'` с
+  # другого TTY. У dms.service уже есть Restart=on-failure (умолчание его
+  # собственного модуля home-manager), так что сам DMS нормально поднимается
+  # снова; сам собой не восстанавливается отдельное состояние Hyprland на
+  # уровне композитора «заблокировано, клиент умер», поэтому чёрный экран
+  # остаётся даже после перезапуска DMS.
   #
-  # dmsLockCrashRecovery runs on every dms.service failure (OnFailure=,
-  # below) and ONLY acts if loginctl's LockedHint says the session was
-  # actually supposed to be locked at that moment -- an ordinary dms.service
-  # crash/restart while unlocked (e.g. during a `nixos-rebuild switch`) is
-  # left alone, nothing here forces a lock that wasn't already there. When
-  # it does act: wait for dms.service's own Restart=on-failure to bring a
-  # fresh instance up, then issue a brand new `dms ipc call lock lock`.
+  # dmsLockCrashRecovery запускается при каждом сбое dms.service (OnFailure=,
+  # ниже) и действует ТОЛЬКО если LockedHint у loginctl говорит, что сессия в
+  # тот момент действительно должна была быть заблокирована -- обычный
+  # сбой/перезапуск dms.service в разблокированном состоянии (например, во
+  # время `nixos-rebuild switch`) не трогается, ничто здесь не включает
+  # блокировку, которой ещё не было. Когда он действует: ждёт, пока
+  # собственный Restart=on-failure у dms.service поднимет свежий экземпляр, а
+  # затем выдаёт совершенно новый `dms ipc call lock lock`.
   #
-  # Changed 2026-11-02 (review finding H3): it used to run
-  # `hl.clear_crashed_lockscreen()` FIRST, which RELEASES the lock; if DMS
-  # then never came back (crash loop into the start limit -- exactly the
-  # monitor hotplug/resume class this exists for) or the new lock call
-  # failed, the desktop stayed open and unlocked. Now Hyprland's lock is
-  # never released by us: misc.allow_session_lock_restore (INPUT block
-  # below) lets a NEW lock client take over a dead one's lock, so the worst
-  # case is the built-in "lockscreen app died" screen -- fail closed.
-  # Also fixed: the session lookup took the first seat0 session of ANY user
-  # (could be the greeter's); now filtered by our uid.
+  # Изменено 2026-11-02 (находка ревью H3): раньше он СНАЧАЛА выполнял
+  # `hl.clear_crashed_lockscreen()`, что СНИМАЕТ блокировку; если DMS потом
+  # так и не возвращался (цикл падений до лимита запуска -- именно тот класс
+  # hotplug мониторов/resume, ради которого это существует) или новый вызов
+  # блокировки не удавался, рабочий стол оставался открытым и
+  # разблокированным. Теперь блокировку Hyprland мы никогда не снимаем:
+  # misc.allow_session_lock_restore (блок INPUT ниже) позволяет НОВОМУ клиенту
+  # блокировки перехватить блокировку умершего, так что худший случай --
+  # встроенный экран "lockscreen app died" -- отказ в закрытом состоянии.
+  # Также исправлено: поиск сессии брал первую сессию seat0 ЛЮБОГО
+  # пользователя (могла быть сессия greeter'а); теперь фильтруется по нашему uid.
   systemd.user.services.dms.Unit.OnFailure = [ "dms-lock-crash-recovery.service" ];
 
   systemd.user.services.dms-lock-crash-recovery = {
@@ -131,9 +137,9 @@
           done
           systemctl --user is-active --quiet dms.service || exit 0
 
-          # Hyprland keeps the session locked (fail closed) and, with
-          # misc.allow_session_lock_restore (INPUT block below), accepts a new
-          # lock client: this one just takes the lock over again.
+          # Hyprland держит сессию заблокированной (отказ в закрытом состоянии)
+          # и при misc.allow_session_lock_restore (блок INPUT ниже) принимает
+          # нового клиента блокировки: этот просто снова перехватывает блокировку.
           dms ipc call lock lock >/dev/null 2>&1 || true
         '';
       }) + "/bin/dms-lock-crash-recovery";
@@ -149,26 +155,28 @@
     };
   };
 
-  # Requested live: a real cursor theme instead of the default GTK
-  # fallback ("уродски"), and (2026-10-06) applied automatically instead
-  # of via DMS Settings → Cursor. Two halves:
-  # - home.pointerCursor with only dotIcons (its default): writes
-  #   ~/.icons/default/index.theme inheriting Bibata, the XCursor
-  #   fallback every toolkit and XWayland app reads, plus XCURSOR_* in the
-  #   session vars. gtk.enable stays OFF on purpose: it would make
-  #   ~/.config/gtk-3.0/settings.ini a read-only Nix symlink, and DMS
-  #   writes that file itself (quickshell/Services/IconThemeService.qml).
-  #   hyprcursor/sway/x11 parts need modules this repo doesn't use.
-  # - Hyprland's own cursor: the NIXOS-MANAGED CURSOR block appended to
-  #   hyprland.lua below, mirroring what DMS's cursor settings would
-  #   write to dms/cursor.lua (hl.env + `hyprctl setcursor`, DMS
-  #   quickshell/Services/HyprlandService.qml). Appended after DMS's own
-  #   includes, so it wins over a theme picked in DMS Settings.
-  # Bibata ships XCursor themes (no hyprcursor format); Hyprland falls
-  # back to XCursor when HYPRCURSOR_THEME isn't a hyprcursor theme.
+  # Просили вживую: настоящая тема курсора вместо запасной GTK по умолчанию
+  # ("уродски"), и (2026-10-06) применять её автоматически, а не через DMS
+  # Settings → Cursor. Две половины:
+  # - home.pointerCursor только с dotIcons (его значение по умолчанию): пишет
+  #   ~/.icons/default/index.theme, наследующий Bibata, запасной вариант
+  #   XCursor, который читают все тулкиты и приложения XWayland, плюс
+  #   XCURSOR_* в переменных сессии. gtk.enable остаётся ВЫКЛЮЧЕННЫМ
+  #   намеренно: он сделал бы ~/.config/gtk-3.0/settings.ini симлинком Nix
+  #   только для чтения, а DMS сам пишет этот файл
+  #   (quickshell/Services/IconThemeService.qml). Части hyprcursor/sway/x11
+  #   требуют модулей, которыми этот репозиторий не пользуется.
+  # - Собственный курсор Hyprland: блок NIXOS-MANAGED CURSOR, дописываемый в
+  #   hyprland.lua ниже, повторяющий то, что настройки курсора DMS записали бы
+  #   в dms/cursor.lua (hl.env + `hyprctl setcursor`, DMS
+  #   quickshell/Services/HyprlandService.qml). Дописывается после
+  #   собственных include'ов DMS, поэтому побеждает тему, выбранную в DMS
+  #   Settings.
+  # Bibata поставляет темы XCursor (без формата hyprcursor); Hyprland
+  # откатывается на XCursor, когда HYPRCURSOR_THEME -- не тема hyprcursor.
   home.pointerCursor = {
-    # Explicit: home-manager deprecated enabling cursor config merely by
-    # setting home.pointerCursor (evaluation warning seen in the VM).
+    # Явно: home-manager объявил устаревшим включение настройки курсора лишь
+    # заданием home.pointerCursor (предупреждение eval, замеченное в VM).
     enable = true;
     package = pkgs.bibata-cursors;
     name = "Bibata-Modern-Classic";
@@ -176,15 +184,16 @@
     gtk.enable = false;
   };
 
-  # GTK dark mode and icons (reported 2026-10-21): the file chooser of
-  # browsers/VS Code (xdg-desktop-portal-gtk, GTK3) was white, and Nautilus
-  # showed "missing icon" squares for Trash/Starred. Causes, found on the
-  # machine: gsettings icon-theme was "Adwaita" but no Adwaita icon theme is
-  # installed (only Papirus + hicolor), and GTK3 does not follow the
-  # color-scheme=prefer-dark that DMS sets (only libadwaita/GTK4 does) -- it
-  # needs gtk-application-prefer-dark-theme in settings.ini, which did not
-  # exist. gtk.enable stays off (see pointerCursor above: DMS writes
-  # settings.ini), so the two keys are merged into the plain file instead.
+  # Тёмный режим GTK и иконки (сообщено 2026-10-21): диалог выбора файла у
+  # браузеров/VS Code (xdg-desktop-portal-gtk, GTK3) был белым, а Nautilus
+  # показывал квадраты "missing icon" для Trash/Starred. Причины, найденные на
+  # машине: icon-theme в gsettings был "Adwaita", но темы иконок Adwaita не
+  # установлено (только Papirus + hicolor), а GTK3 не следует
+  # color-scheme=prefer-dark, который задаёт DMS (следуют только
+  # libadwaita/GTK4) -- ему нужен gtk-application-prefer-dark-theme в
+  # settings.ini, которого не было. gtk.enable остаётся выключенным (см.
+  # pointerCursor выше: DMS пишет settings.ini), поэтому два ключа вливаются
+  # в обычный файл.
   dconf.settings."org/gnome/desktop/interface".icon-theme = "Papirus-Dark";
   home.activation.gtkDarkIcons = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     for dir in gtk-3.0 gtk-4.0; do
@@ -199,28 +208,28 @@
     done
   '';
 
-  # Session environment variables for the UWSM-managed session
+  # Переменные окружения сессии для сессии под управлением UWSM
   # (programs.hyprland.withUWSM = true, modules/nixos/hyprland.nix).
-  # Found live 2026-10-19 while chasing "cursor is Hyprland's own
-  # default right after a fresh login, autostart hooks never fired":
-  # this repo had been setting these two different ways --
-  # environment.sessionVariables (NixOS/etc-set-environment layer) and
-  # hl.env(...) inside hyprland.lua (below, now removed from the cursor
-  # block) -- and per Hyprland's own UWSM wiki page, NEITHER is the
-  # right layer for a withUWSM session: "Environment variables
-  # shouldn't go in the Hyprland config file"; theming/XCursor/toolkit
-  # vars belong in ~/.config/uwsm/env, sourced by UWSM itself before
-  # Hyprland ever starts. The wiki's own NixOS section gives the exact
-  # fix: point xdg.configFile."uwsm/env".source at home-manager's
-  # generated hm-session-vars.sh (home.sessionVariablesPackage) instead
-  # of hand-writing it -- confirmed against home-manager's own source
-  # (modules/home-environment.nix) that this option/path is real, not
-  # guessed. XCURSOR_*/HYPRCURSOR_* here match home.pointerCursor
-  # above; QS_ICON_THEME/NIXOS_OZONE_WL/SSH_AUTH_SOCK duplicate (not
-  # replace -- harmless either way) the NixOS-level
-  # environment.sessionVariables of the same names in
-  # modules/nixos/hyprland.nix, now additionally reachable through the
-  # layer UWSM actually reads.
+  # Найдено вживую 2026-10-19 при разборе "курсор -- собственный курсор
+  # Hyprland по умолчанию сразу после свежего входа, хуки автозапуска не
+  # сработали": этот репозиторий задавал их двумя разными способами --
+  # environment.sessionVariables (слой NixOS/etc-set-environment) и
+  # hl.env(...) внутри hyprland.lua (ниже, теперь убрано из блока курсора) --
+  # и по собственной вики-странице Hyprland про UWSM НИ ОДИН из них не
+  # является правильным слоем для сессии withUWSM: "Environment variables
+  # shouldn't go in the Hyprland config file"; переменные темизации/XCursor/
+  # тулкитов принадлежат ~/.config/uwsm/env, подключаемому самим UWSM раньше,
+  # чем Hyprland вообще запустится. Собственный раздел вики про NixOS даёт
+  # точное исправление: направить xdg.configFile."uwsm/env".source на
+  # сгенерированный home-manager hm-session-vars.sh
+  # (home.sessionVariablesPackage) вместо того, чтобы писать его вручную --
+  # подтверждено по собственному исходнику home-manager
+  # (modules/home-environment.nix), что эта опция/путь настоящие, а не
+  # угаданные. XCURSOR_*/HYPRCURSOR_* здесь совпадают с home.pointerCursor
+  # выше; QS_ICON_THEME/NIXOS_OZONE_WL/SSH_AUTH_SOCK дублируют (не заменяют --
+  # безвредно в любом случае) одноимённые environment.sessionVariables уровня
+  # NixOS в modules/nixos/hyprland.nix, теперь дополнительно достижимые через
+  # слой, который UWSM действительно читает.
   home.sessionVariables = {
     XCURSOR_THEME = config.home.pointerCursor.name;
     XCURSOR_SIZE = toString config.home.pointerCursor.size;
@@ -232,75 +241,79 @@
   };
   xdg.configFile."uwsm/env".source =
     "${config.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh";
-  # grimblast (hyprwm/contrib, packaged in nixpkgs) -- DMS's own
-  # screenshot IPC target (`dms ipc call niri screenshot*`) is niri-only
-  # per DMS's own IPC docs, doesn't work under Hyprland. grimblast is
-  # the Hyprland-wiki-recommended tool for this instead (Screenshots &
-  # Recording page), so no custom derivation needed, just wire up binds
-  # below the same way as the rest of this file's activation script.
+  # grimblast (hyprwm/contrib, упакован в nixpkgs) -- собственная цель IPC для
+  # скриншотов у DMS (`dms ipc call niri screenshot*`) по собственной
+  # документации IPC DMS работает только в niri и под Hyprland не работает.
+  # grimblast -- рекомендуемый вики Hyprland инструмент для этого вместо него
+  # (страница Screenshots & Recording), так что собственная деривация не нужна,
+  # достаточно подключить бинды ниже так же, как и остальной скрипт activation
+  # этого файла.
   #
-  # Hotkey translation (system-plan.md §5.11) -- now Dialect, see
-  # translate-selection below; history of the Crow Translate version:
-  # crow-translate: regression found live while rewriting README (2026-08-18)
-  # -- system-plan.md §5.11's hotkey-translate feature (repo root
-  # `hypr/quick-translate.lua`, `require("quick-translate")`) was written
-  # against the pre-DMS, hand-managed ~/.config/hypr/hyprland.lua and
-  # silently stopped being wired up anywhere once the 099ef17 DMS switch
-  # made that whole directory DMS-owned -- the package itself was also
-  # never in desktop-apps.nix's actual package list, only assumed there in
-  # the original plan. Re-wired below via this file's existing
-  # activation-script pattern instead of the old require()-a-repo-file
-  # approach (that approach needed the repo checked out at a known path on
-  # the target machine and a manual symlink step -- the activation script
-  # already solves "get Lua into DMS's files" more simply, so folding this
-  # into it is less machinery, not more). `hypr/quick-translate.lua`
-  # removed as dead: nothing references it anymore.
-  # (glib/gdbus was listed here for the old Crow Translate D-Bus bind;
-  # removed 2026-11-02 -- translate-selection uses Dialect, no gdbus.)
-  # swappy: annotation editor for screenshots (arrows/text/blur/shapes),
-  # wired via grimblast's own `edit` action + GRIMBLAST_EDITOR below,
-  # rather than a separate hand-rolled `grim -g "$(slurp)" | swappy -f -`
-  # pipeline -- grimblast (already installed for the copysave binds
-  # above) already implements that exact pattern internally and just
-  # needs to be told which editor to launch (default is gimp, confirmed
-  # by reading hyprwm/contrib's grimblast script directly: `edit()` calls
-  # `$GRIMBLAST_EDITOR "$file"` on the captured region).
-  # screenrec: screen recording, requested live (2026-10-06) next to the
-  # screenshot binds. wf-recorder is Hyprland wiki's recommended recorder
-  # for wlroots-style compositors ("Screenshots & Recording" page) and was
-  # already installed (modules/nixos/hyprland.nix) but bound to nothing.
-  # One toggle script instead of a GUI app: the same key starts and stops
-  # (SIGINT makes wf-recorder finalize the file), notifications go through
-  # DMS's notification daemon. No audio on purpose (silent screencasts for
-  # tickets/bug reports); add `--audio` to the wf-recorder line if needed.
-  # Dialect's translation service: Google (its web endpoint,
-  # translate.google.com batchexecute). Checked from the VM, 2026-10-06:
-  # that endpoint answers; Dialect 2.6.1's Yandex provider fails with
-  # "Failed parsing HTML from yandex.com" (Yandex changed its page, the
-  # scraper is out of date); Lingva's default instance returns 500.
-  # (translate.googleapis.com, which Crow used, answers 429 -- a different
-  # endpoint.) Set via dconf (key from Dialect's gschema:
-  # /app/drey/Dialect/translators/active), re-applied on every activation.
+  # Горячая клавиша перевода (system-plan.md §5.11) -- теперь Dialect, см.
+  # translate-selection ниже; история версии с Crow Translate:
+  # crow-translate: регрессия, найденная вживую при переписывании README
+  # (2026-08-18) -- функция перевода по горячей клавише из system-plan.md
+  # §5.11 (в корне репозитория `hypr/quick-translate.lua`,
+  # `require("quick-translate")`) была написана под доDMS'овский, вручную
+  # управляемый ~/.config/hypr/hyprland.lua и молча перестала где-либо
+  # подключаться, как только переход на DMS в 099ef17 сделал весь тот каталог
+  # принадлежащим DMS -- сам пакет к тому же никогда не входил в настоящий
+  # список пакетов desktop-apps.nix, а лишь предполагался там в исходном
+  # плане. Подключено заново ниже через уже существующий шаблон скрипта
+  # activation этого файла, а не через прежний подход require() файла
+  # репозитория (тому подходу нужен был репозиторий, выкачанный по известному
+  # пути на целевой машине, и ручной шаг с симлинком -- скрипт activation уже
+  # решает «доставить Lua в файлы DMS» проще, так что влить это в него --
+  # меньше механизмов, а не больше). `hypr/quick-translate.lua` удалён как
+  # мёртвый: на него больше ничто не ссылается.
+  # (glib/gdbus был перечислен здесь для прежнего бинда D-Bus у Crow Translate;
+  # убран 2026-11-02 -- translate-selection использует Dialect, gdbus не нужен.)
+  # swappy: редактор аннотаций для скриншотов (стрелки/текст/размытие/фигуры),
+  # подключён через собственное действие `edit` у grimblast + GRIMBLAST_EDITOR
+  # ниже, а не через отдельный самодельный конвейер `grim -g "$(slurp)" |
+  # swappy -f -` -- grimblast (уже установлен ради copysave-биндов выше) уже
+  # реализует именно этот шаблон внутри и ему нужно лишь сказать, какой
+  # редактор запускать (по умолчанию gimp, подтверждено прямым чтением скрипта
+  # grimblast из hyprwm/contrib: `edit()` вызывает `$GRIMBLAST_EDITOR "$file"`
+  # для захваченной области).
+  # screenrec: запись экрана, просили вживую (2026-10-06) рядом с биндами
+  # скриншотов. wf-recorder -- рекомендуемый вики Hyprland рекордер для
+  # композиторов в стиле wlroots (страница "Screenshots & Recording") и уже
+  # был установлен (modules/nixos/hyprland.nix), но не привязан ни к чему.
+  # Один скрипт-переключатель вместо графического приложения: одна и та же
+  # клавиша запускает и останавливает (SIGINT заставляет wf-recorder
+  # завершить файл), уведомления идут через демон уведомлений DMS. Без звука
+  # намеренно (немые скринкасты для тикетов/баг-репортов); при необходимости
+  # добавьте `--audio` в строку wf-recorder.
+  # Сервис перевода у Dialect: Google (его веб-эндпоинт,
+  # translate.google.com batchexecute). Проверено из VM, 2026-10-06: этот
+  # эндпоинт отвечает; провайдер Yandex в Dialect 2.6.1 падает с "Failed
+  # parsing HTML from yandex.com" (Yandex поменял страницу, скрапер
+  # устарел); у экземпляра Lingva по умолчанию 500. (translate.googleapis.com,
+  # которым пользовался Crow, отвечает 429 -- другой эндпоинт.) Задаётся через
+  # dconf (ключ из gschema Dialect: /app/drey/Dialect/translators/active),
+  # применяется заново при каждой activation.
   dconf.settings."app/drey/Dialect/translators".active = "google";
 
-  # Where screenshots and screen recordings go: ~/Pictures/Screenshots
-  # (asked for 2026-11-05: they were landing in $HOME).
-  # Cause: there was no ~/.config/user-dirs.dirs at all. grimblast reads
-  # XDG_SCREENSHOTS_DIR, then XDG_PICTURES_DIR from that file (checked in
-  # its script: DEFAULT_TARGET_DIR=${XDG_SCREENSHOTS_DIR:-${XDG_PICTURES_DIR:-$HOME}}),
-  # and with neither set it falls back to $HOME. swappy has the same
-  # fallback for its "save" button.
-  # Written as a plain file rather than xdg.userDirs.enable: that option
-  # also pins Desktop/Documents/Downloads/Music/... to the HM defaults for
-  # stateVersion 24.05 and would fight xdg-user-dirs on a machine where
-  # they are named differently. Only the two dirs we need are set.
-  # XDG_SCREENSHOTS_DIR is not part of the xdg-user-dirs spec, but grimblast
-  # (the only reader here) honours it, and it keeps ~/Pictures itself clean.
+  # Куда попадают скриншоты и записи экрана: ~/Pictures/Screenshots
+  # (просили 2026-11-05: они оказывались в $HOME).
+  # Причина: ~/.config/user-dirs.dirs не было вообще. grimblast читает
+  # XDG_SCREENSHOTS_DIR, затем XDG_PICTURES_DIR из этого файла (проверено в его
+  # скрипте: DEFAULT_TARGET_DIR=${XDG_SCREENSHOTS_DIR:-${XDG_PICTURES_DIR:-$HOME}}),
+  # и когда не задано ни то, ни другое, он откатывается на $HOME. У swappy тот
+  # же откат для кнопки "save".
+  # Записано как обычный файл, а не через xdg.userDirs.enable: та опция ещё и
+  # закрепляет Desktop/Documents/Downloads/Music/... за значениями HM по
+  # умолчанию для stateVersion 24.05 и конфликтовала бы с xdg-user-dirs на
+  # машине, где они названы иначе. Заданы только два нужных нам каталога.
+  # XDG_SCREENSHOTS_DIR не входит в спецификацию xdg-user-dirs, но grimblast
+  # (единственный читатель здесь) его учитывает, и это держит сам ~/Pictures
+  # чистым.
   xdg.configFile."user-dirs.dirs".text = ''
     XDG_PICTURES_DIR="$HOME/Pictures"
     XDG_SCREENSHOTS_DIR="$HOME/Pictures/Screenshots"
   '';
-  # swappy reads its own config and, without save_dir, saves to $HOME.
+  # swappy читает собственный конфиг и без save_dir сохраняет в $HOME.
   xdg.configFile."swappy/config".text = ''
     [Default]
     save_dir=${config.home.homeDirectory}/Pictures/Screenshots
@@ -311,17 +324,17 @@
     pkgs.grimblast
     pkgs.dialect
     pkgs.swappy
-    # translate-selection: opens Dialect's window with the selected text
-    # already in it and translated (asked for 2026-10-06: "окно переводчика
-    # с вставленным текстом", not a notification). Dialect (GNOME, in
-    # nixpkgs) takes --text/--dest on its command line and hands them to an
-    # already running window. Text comes from the primary selection (falls
-    # back to the clipboard) via wl-paste, not Dialect's own --selection,
-    # which reads the selection through GTK and gets nothing on Wayland
-    # unless Dialect itself has focus. Cyrillic -> English, else -> Russian.
-    # Replaced Crow Translate 4.x: it lost its D-Bus API and opens its
-    # window only empty; its CLI mode also printed Qt warnings into the
-    # result (seen live in the VM).
+    # translate-selection: открывает окно Dialect с выделенным текстом, уже
+    # вставленным и переведённым (просили 2026-10-06: "окно переводчика с
+    # вставленным текстом", а не уведомление). Dialect (GNOME, есть в nixpkgs)
+    # принимает --text/--dest в командной строке и передаёт их уже запущенному
+    # окну. Текст берётся из primary selection (откат на буфер обмена) через
+    # wl-paste, а не через собственный --selection у Dialect, который читает
+    # выделение через GTK и на Wayland ничего не получает, пока сам Dialect
+    # не в фокусе. Кириллица -> английский, иначе -> русский.
+    # Заменил Crow Translate 4.x: у него пропал API D-Bus, а окно он
+    # открывает только пустым; его режим CLI тоже печатал предупреждения Qt в
+    # результат (замечено вживую в VM).
     (pkgs.writeShellApplication {
       name = "translate-selection";
       runtimeInputs = with pkgs; [ wl-clipboard dialect gnugrep ];
@@ -337,9 +350,9 @@
       name = "screenrec";
       runtimeInputs = with pkgs; [ wf-recorder slurp libnotify procps coreutils ];
       text = ''
-        # Same folder as the screenshots (asked for 2026-11-05; was
-        # ~/Videos/Recordings). Fixed path, not an XDG variable: nothing
-        # exports XDG_SCREENSHOTS_DIR into the Hyprland session.
+        # Та же папка, что у скриншотов (просили 2026-11-05; раньше было
+        # ~/Videos/Recordings). Фиксированный путь, а не переменная XDG: ничто
+        # не экспортирует XDG_SCREENSHOTS_DIR в сессию Hyprland.
         dir="$HOME/Pictures/Screenshots"
         mkdir -p "$dir"
         if pgrep -x wf-recorder >/dev/null; then
@@ -349,7 +362,7 @@
         fi
         args=()
         if [ "''${1:-area}" = area ]; then
-          geom="$(slurp)" || exit 0   # Esc in slurp = cancel, not an error
+          geom="$(slurp)" || exit 0   # Esc в slurp = отмена, а не ошибка
           args=(-g "$geom")
         fi
         file="$dir/rec-$(date +%F_%H-%M-%S).mp4"
@@ -359,58 +372,60 @@
     })
   ];
 
-  # Requested live: ru+en layout with CapsLock as the switcher (real
-  # xkb option, verified against xkeyboard-config's own base.xml.in,
-  # not guessed) + binds that work in both layouts, plus a keybind for
-  # DMS's own built-in keybinds cheatsheet (`dms ipc call hypr
-  # toggleBinds` -- no separate app needed, see docs/IPC.md), all
-  # applied automatically on every `nixos-rebuild switch` instead of by
-  # hand.
+  # Просили вживую: раскладка ru+en с CapsLock как переключателем (настоящая
+  # опция xkb, проверена по собственному base.xml.in у xkeyboard-config, а не
+  # угадана) + бинды, работающие в обеих раскладках, плюс бинд для
+  # собственной встроенной шпаргалки по биндам у DMS (`dms ipc call hypr
+  # toggleBinds` -- отдельное приложение не нужно, см. docs/IPC.md), всё это
+  # применяется автоматически при каждом `nixos-rebuild switch`, а не вручную.
   #
-  # Still can't avoid ~/.config/hypr/ being DMS-owned (see this file's
-  # own header comment on why wayland.windowManager.hyprland isn't used
-  # at all) -- so this is a home.activation script, not xdg.configFile:
-  # it APPENDS to the real files `dms setup` already deployed. Only
-  # runs once hyprland.lua/dms/binds-user.lua actually exist -- `dms
-  # setup` itself still has to run once by hand first (same
-  # one-time-bootstrap category as `sbctl create-keys`/lazy.nvim's
-  # first plugin install elsewhere in this repo), this just removes
-  # every step *after* that.
+  # По-прежнему нельзя избежать того, что ~/.config/hypr/ принадлежит DMS (см.
+  # собственный заголовочный комментарий этого файла о том, почему
+  # wayland.windowManager.hyprland вообще не используется) -- поэтому это
+  # скрипт home.activation, а не xdg.configFile: он ДОПИСЫВАЕТ в настоящие
+  # файлы, которые `dms setup` уже развернул. Запускается только когда
+  # hyprland.lua/dms/binds-user.lua действительно существуют -- сам `dms
+  # setup` по-прежнему нужно один раз выполнить вручную первым (та же
+  # категория разового bootstrap, что `sbctl create-keys`/первая установка
+  # плагинов lazy.nvim в других местах этого репозитория), это лишь убирает
+  # каждый шаг *после* него.
   #
-  # Correction, found live while chasing a "CapsLock does nothing"
-  # report: a plain "if marker absent, append" guard is idempotent
-  # against DUPLICATION but not against UPDATES -- once the block was
-  # appended once (e.g. with the old grp:caps_switch value), the marker
-  # is permanently present, so a later edit to this Nix file would
-  # silently stop reaching the deployed file on subsequent
-  # `nixos-rebuild switch` runs, defeating the entire point of managing
-  # this from Nix. Fixed by using BEGIN/END sentinels and unconditionally
-  # deleting any previously-appended block before re-appending the
-  # current one -- convergent on every activation, same as any other
-  # Nix-managed setting, not just on first write.
-  # One-time `dms setup`, done by activation instead of by hand. Without it
-  # the first login landed in Hyprland's autogenerated config, whose SUPER+Q
-  # starts kitty (not installed; ghostty is), so there was no way to open a
-  # terminal and run `dms setup` without a TTY detour (found live in the
-  # mimir VM rehearsal, 2026-10-06).
+  # Поправка, найдено вживую при разборе сообщения "CapsLock ничего не
+  # делает": простая защита «если маркера нет, дописать» идемпотентна против
+  # ДУБЛИРОВАНИЯ, но не против ОБНОВЛЕНИЙ -- как только блок был дописан один
+  # раз (например со старым значением grp:caps_switch), маркер присутствует
+  # навсегда, поэтому последующая правка этого файла Nix молча перестала бы
+  # доходить до развёрнутого файла при следующих запусках `nixos-rebuild
+  # switch`, сводя на нет весь смысл управления этим из Nix. Исправлено
+  # использованием сентинелов BEGIN/END и безусловным удалением любого ранее
+  # дописанного блока перед дописыванием текущего -- сходится при каждой
+  # activation, как любая другая настройка под управлением Nix, а не только
+  # при первой записи.
+  # Разовый `dms setup`, выполняемый через activation, а не вручную. Без него
+  # первый вход попадал в автогенерируемый конфиг Hyprland, у которого SUPER+Q
+  # запускает kitty (не установлен; установлен ghostty), так что открыть
+  # терминал и выполнить `dms setup` без обходного пути через TTY было нельзя
+  # (найдено вживую при репетиции в VM mimir, 2026-10-06).
   #
-  # `dms setup` has no non-interactive flags, but reads every answer with a
-  # plain line read from stdin, in this order (DMS core/cmd/dms/
-  # commands_setup.go at the rev pinned in flake.nix, 7974887):
+  # У `dms setup` нет неинтерактивных флагов, но он читает каждый ответ
+  # простым чтением строки из stdin в таком порядке (DMS core/cmd/dms/
+  # commands_setup.go в ревизии, закреплённой во flake.nix, 7974887):
   #   compositor 2 = Hyprland, terminal 1 = Ghostty, systemd 1 = Yes
-  #   (what the hyprland.lua it writes expects, see the "Correction" note
-  #   in this file's header), "Proceed?" y.
-  # RE-CHECK THE ORDER when bumping the dank-material-shell input.
-  # Its deploy step only writes files under ~/.config (checked: no exec in
-  # core/internal/config), so it is safe here with no Wayland session yet;
-  # an existing autogenerated hyprland.lua is backed up by DMS itself. The
-  # ghostty config it writes doesn't clash with home-manager, which only
-  # owns ~/.config/ghostty/config when programs.ghostty.settings is set
-  # (it isn't, modules/home/ghostty.nix). The `input` group prompt is
-  # skipped because max is already in it (hosts/mimir/configuration.nix).
-  # Marker is ~/.config/hypr/dms/, which only `dms setup` creates — so it
-  # runs exactly once, and never over a setup done by hand. A failure only
-  # warns: a broken activation would block the whole nixos-rebuild.
+  #   (чего ожидает записываемый им hyprland.lua, см. примечание «Поправка» в
+  #   заголовке этого файла), "Proceed?" y.
+  # ПЕРЕПРОВЕРЯТЬ ПОРЯДОК при обновлении input dank-material-shell.
+  # Его шаг развёртывания пишет только файлы под ~/.config (проверено: нет exec
+  # в core/internal/config), так что здесь это безопасно без сессии Wayland;
+  # существующий автогенерированный hyprland.lua DMS сам сохраняет в резервную
+  # копию. Конфиг ghostty, который он пишет, не конфликтует с home-manager,
+  # который владеет ~/.config/ghostty/config только когда задан
+  # programs.ghostty.settings (он не задан, modules/home/ghostty.nix). Запрос о
+  # группе `input` пропускается, потому что max уже в ней
+  # (hosts/mimir/configuration.nix).
+  # Маркер -- ~/.config/hypr/dms/, который создаёт только `dms setup` -- так что
+  # он выполняется ровно один раз и никогда поверх настройки, сделанной вручную.
+  # Сбой лишь предупреждает: сломанная activation заблокировала бы весь
+  # nixos-rebuild.
   home.activation.dmsBootstrap = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     if [ ! -d "$HOME/.config/hypr/dms" ]; then
       echo "dms setup: first run, deploying DMS Hyprland/Ghostty config"
@@ -421,43 +436,45 @@
     fi
   '';
 
-  # A few wallpapers so DMS's picker (Settings → Wallpaper, which browses a
-  # folder) isn't empty on a fresh install: nixos-artwork from nixpkgs, so
-  # nothing is downloaded from random sites and licenses are known.
-  # Read-only store symlinks are fine here -- DMS only reads them; drop
-  # your own files next to them in ~/Pictures/Wallpapers.
+  # Несколько обоев, чтобы выбор в DMS (Settings → Wallpaper, который
+  # просматривает папку) не был пуст на свежей установке: nixos-artwork из
+  # nixpkgs, так что ничего не скачивается с произвольных сайтов, а лицензии
+  # известны. Симлинки в store только для чтения здесь допустимы -- DMS их
+  # только читает; кладите свои файлы рядом с ними в ~/Pictures/Wallpapers.
   home.file = lib.listToAttrs (map (name: {
     name = "Pictures/Wallpapers/nixos-${name}.png";
     value.source = pkgs.nixos-artwork.wallpapers.${name}.gnomeFilePath;
   }) [ "catppuccin-mocha" "catppuccin-macchiato" "nineish-dark-gray" "moonscape" "waterfall" "dracula" ])
-  # Bitwarden Desktop's own "browser integration" writes a native-messaging
-  # manifest + proxy socket into each browser's NativeMessagingHosts dir on
-  # every startup (its own code -- the old opt-in toggle was removed
-  # upstream, this is unconditional now, confirmed live in its app.log:
-  # "Migrator RemoveBrowserIntegrationEnabled"). It silently no-ops if that
-  # directory doesn't exist yet -- found live 2026-10-19 on this fresh host:
-  # neither ~/.config/google-chrome nor ~/.mozilla existed (Chrome/Firefox
-  # had never actually been launched), so the manifest was never written,
-  # no error anywhere, and the browser extension just never found the
-  # desktop app. These dirs cost nothing to pre-create -- Chrome/Firefox
-  # don't mind them existing already on first real launch, same reasoning
-  # as the wallpapers above (read-only scaffolding, not state this repo
-  # owns going forward).
+  # Собственная «интеграция с браузером» у Bitwarden Desktop при каждом запуске
+  # пишет манифест native-messaging + сокет прокси в каталог NativeMessagingHosts
+  # каждого браузера (его собственный код -- прежний переключатель opt-in убран в
+  # апстриме, теперь это безусловно, подтверждено вживую в его app.log:
+  # "Migrator RemoveBrowserIntegrationEnabled"). Он молча ничего не делает, если
+  # этого каталога ещё нет -- найдено вживую 2026-10-19 на этом свежем хосте:
+  # ни ~/.config/google-chrome, ни ~/.mozilla не существовали (Chrome/Firefox
+  # на деле ни разу не запускали), поэтому манифест так и не был записан, нигде
+  # никакой ошибки, и расширение браузера просто никогда не находило
+  # десктопное приложение. Эти каталоги ничего не стоит создать заранее --
+  # Chrome/Firefox не возражают, что они уже существуют при первом настоящем
+  # запуске, те же соображения, что и у обоев выше (каркас только для чтения, а
+  # не состояние, которым этот репозиторий владеет дальше).
   // {
     ".config/google-chrome/NativeMessagingHosts/.keep".text = "";
     ".mozilla/native-messaging-hosts/.keep".text = "";
   };
 
-  # DMS first-run defaults it has no Nix option for, written into its own
-  # state file (~/.local/state/DankMaterialShell/session.json, DMS
-  # quickshell/Common/SessionData.qml), only where the value is still DMS's
-  # factory default -- anything changed in DMS Settings later is left alone:
-  # - weather: Rostov-on-Don instead of DMS's "New York, NY" (requested
-  #   2026-10-06). Name + coordinates together make DMS skip geocoding
-  #   (WeatherService.qml) and query open-meteo directly.
-  # - wallpaper: catppuccin-mocha from the set above, when none is set.
-  # DMS keeps session.json in memory and rewrites it on its own changes, so
-  # it is restarted once when something was actually changed here.
+  # Значения DMS при первом запуске, для которых у него нет опции в Nix,
+  # записываются в его собственный файл состояния
+  # (~/.local/state/DankMaterialShell/session.json, DMS
+  # quickshell/Common/SessionData.qml), только там, где значение всё ещё
+  # заводское у DMS -- всё, что позже изменено в DMS Settings, не трогается:
+  # - погода: Ростов-на-Дону вместо "New York, NY" у DMS (просили
+  #   2026-10-06). Имя + координаты вместе заставляют DMS пропустить геокодинг
+  #   (WeatherService.qml) и обращаться к open-meteo напрямую.
+  # - обои: catppuccin-mocha из набора выше, когда ничего не задано.
+  # DMS держит session.json в памяти и переписывает его при собственных
+  # изменениях, поэтому он один раз перезапускается, когда здесь что-то
+  # действительно изменилось.
   home.activation.dmsDefaults = lib.hm.dag.entryAfter [ "linkGeneration" "dmsBootstrap" ] ''
     STATE="$HOME/.local/state/DankMaterialShell/session.json"
     mkdir -p "$(dirname "$STATE")"
@@ -476,12 +493,13 @@
     fi
   '';
 
-  # Files are rebuilt next to the original and swapped in with one atomic
-  # `mv`, then any running Hyprland is told to reload. Editing in place
-  # (sed -i, then append) was racy: Hyprland watches its config and once
-  # reloaded in between the two writes, i.e. without the INPUT block, and
-  # missed the second change -- layout/CapsLock switching silently reset to
-  # defaults until the next reload (found live in the VM, 2026-10-06).
+  # Файлы пересобираются рядом с оригиналом и подменяются одним атомарным
+  # `mv`, после чего любому запущенному Hyprland сообщается о перезагрузке.
+  # Правка на месте (sed -i, затем дописывание) была гоночной: Hyprland следит
+  # за своим конфигом и однажды перезагрузился между двумя записями, то есть
+  # без блока INPUT, и пропустил второе изменение -- переключение
+  # раскладки/CapsLock молча сбрасывалось к умолчаниям до следующей
+  # перезагрузки (найдено вживую в VM, 2026-10-06).
   home.activation.dmsHyprlandExtras = lib.hm.dag.entryAfter [ "dmsBootstrap" ] ''
     HYPR_CONF="$HOME/.config/hypr/hyprland.lua"
     if [ -f "$HYPR_CONF" ]; then
@@ -494,53 +512,56 @@
       cat >> "$TMP" <<'HYPRLUA'
 
 -- NIXOS-MANAGED INPUT BLOCK START -- managed by home-manager activation
--- (modules/home/hyprland.nix), not hand-edited; re-synced on every
--- `nixos-rebuild switch`, don't edit between START/END by hand.
--- kb_options "grp:caps_toggle": one CapsLock tap persistently toggles
--- ru/en (verified against xkeyboard-config's rules/base.xml.in --
--- "grp:caps_switch", used here originally, is documented as "CapsLock
--- (while pressed)", a HOLD not a toggle, which is exactly the
--- "не переключает" symptom reported live; released reverts to the base
--- layout). Tradeoff accepted live: caps_toggle has no reserved fallback
--- combo for real Caps Lock -- xkb has no option pairing a persistent
--- tap-toggle with an alternate real-capslock combo (checked the full
--- option list), so plain CapsLock no longer does normal capslock at
--- all.
+-- (modules/home/hyprland.nix), не правится вручную; пересинхронизируется при
+-- каждом `nixos-rebuild switch`, не правьте между START/END руками.
+-- kb_options "grp:caps_toggle": одно нажатие CapsLock постоянно переключает
+-- ru/en (проверено по rules/base.xml.in у xkeyboard-config --
+-- "grp:caps_switch", использованный здесь первоначально, задокументирован как
+-- "CapsLock (while pressed)", то есть УДЕРЖАНИЕ, а не переключатель, что
+-- ровно и есть симптом "не переключает", о котором сообщали вживую; при
+-- отпускании возвращается базовая раскладка). Компромисс, принятый вживую:
+-- у caps_toggle нет зарезервированной запасной комбинации для настоящего
+-- Caps Lock -- в xkb нет опции, сочетающей постоянный переключатель по
+-- нажатию с запасной комбинацией настоящего capslock (проверен весь список
+-- опций), так что обычный CapsLock больше вообще не работает как обычный
+-- capslock.
 --
--- resolve_binds_by_sym: CORRECTED 2026-10-07, previous value here (true)
--- was backwards and is why SUPER+T (and every other letter bind) stopped
--- firing once the ru layout was active -- reported live. What the option
--- actually does (Hyprland wiki, "Keyboard layouts" page; cross-checked
--- against Hyprland's own default of false):
---   false (default): a bind's letter ("T" etc.) is resolved to a keycode
---     ONCE, against the FIRST kb_layout (here "us"), and matched by that
---     keycode from then on -- i.e. the bind sticks to a physical key
---     position regardless of which layout is currently active. This is
---     what "SUPER+T always opens a terminal, even on ru" needs.
---   true: a bind is matched by comparing the SYMBOL the *currently
---     active* layout produces at the pressed key against the bind's
---     letter. Latin "T" has no Cyrillic key that produces it, so under
---     ru the bind becomes unreachable -- exactly the reported symptom.
--- The old comment's assumption ("matches by symbol so it keeps working")
--- had this exactly backwards; grp:caps_toggle (the xkb layout-switch
--- itself) is unrelated to this option and is unaffected by the fix.
+-- resolve_binds_by_sym: ИСПРАВЛЕНО 2026-10-07, предыдущее значение здесь
+-- (true) было перепутано и именно поэтому SUPER+T (и каждый другой бинд по
+-- букве) переставал срабатывать, когда была активна раскладка ru -- сообщено
+-- вживую. Что опция делает на самом деле (вики Hyprland, страница "Keyboard
+-- layouts"; сверено с собственным значением по умолчанию false у Hyprland):
+--   false (по умолчанию): буква бинда ("T" и т.п.) разрешается в keycode
+--     ОДИН раз, по ПЕРВОЙ kb_layout (здесь "us"), и дальше сопоставляется по
+--     этому keycode -- то есть бинд привязан к физической позиции клавиши
+--     независимо от того, какая раскладка сейчас активна. Именно это нужно
+--     для "SUPER+T всегда открывает терминал, даже на ru".
+--   true: бинд сопоставляется сравнением СИМВОЛА, который *текущая активная*
+--     раскладка выдаёт на нажатой клавише, с буквой бинда. У латинской "T"
+--     нет кириллической клавиши, которая её выдаёт, поэтому под ru бинд
+--     становится недостижим -- ровно сообщённый симптом.
+-- Предположение старого комментария ("сопоставляет по символу, поэтому
+-- продолжает работать") было прямо противоположным истине; grp:caps_toggle
+-- (само переключение раскладки в xkb) к этой опции не относится и
+-- исправлением не затрагивается.
 hl.config({
   input = {
     kb_layout = "us,ru",
     kb_options = "grp:caps_toggle",
     resolve_binds_by_sym = false,
-    -- follow_mouse: DMS ships 0 (core/internal/config/embedded/hyprland.lua).
-    -- With 0 the pointer focus stays tied to the keyboard-focused window, so
-    -- the mouse wheel scrolled the FOCUSED window even with the cursor over
-    -- another one (reported 2026-10-20). 2 detaches pointer focus from
-    -- keyboard focus: the wheel goes to the window under the cursor, typing
-    -- still goes to the window you last clicked (no focus stealing on hover,
-    -- which is why 1 was not chosen). Not verified live.
+    -- follow_mouse: DMS поставляет 0 (core/internal/config/embedded/hyprland.lua).
+    -- При 0 фокус указателя остаётся привязан к окну в фокусе клавиатуры,
+    -- поэтому колесо мыши прокручивало окно В ФОКУСЕ, даже когда курсор над
+    -- другим (сообщено 2026-10-20). 2 отвязывает фокус указателя от фокуса
+    -- клавиатуры: колесо идёт в окно под курсором, а набор по-прежнему идёт в
+    -- окно, по которому вы кликнули последним (без перехвата фокуса при
+    -- наведении, поэтому 1 не выбрано). Не проверено вживую.
     follow_mouse = 2,
   },
-  -- Lock fail-closed (see dms-lock-crash-recovery in this file): a restarted
-  -- DMS may take over the lock of a crashed lock client instead of the
-  -- compositor requiring a manual clear_crashed_lockscreen().
+  -- Блокировка с отказом в закрытом состоянии (см. dms-lock-crash-recovery в
+  -- этом файле): перезапущенный DMS может перехватить блокировку упавшего
+  -- клиента блокировки, вместо того чтобы композитор требовал ручного
+  -- clear_crashed_lockscreen().
   misc = {
     allow_session_lock_restore = true,
   },
@@ -548,52 +569,53 @@ hl.config({
 -- NIXOS-MANAGED INPUT BLOCK END
 
 -- NIXOS-MANAGED AUTOSTART BLOCK START -- managed by home-manager activation
--- (modules/home/hyprland.nix), not hand-edited; re-synced on every
--- `nixos-rebuild switch`, don't edit between START/END by hand.
--- SPICE clipboard agent for the session, only where its system daemon
--- runs (the VM rehearsal; services.spice-vdagentd in hosts/mimir is gated
--- on facter detecting QEMU/KVM). Started here because this Hyprland
--- session doesn't run XDG autostart, which is the only thing that would
--- otherwise launch it (found live in the VM, 2026-10-06). On the laptop the
--- socket doesn't exist and this does nothing.
--- (Was: autostart of Crow Translate for its D-Bus hotkey. Crow 4.x has no
--- D-Bus API and its binary is `crow`; the translate bind below now calls
--- the CLI on demand instead, so nothing needs to run in the background.)
--- Portals after a log out / log in (found live in the VM, 2026-10-06): the
--- user systemd manager outlives the Hyprland session, so on logout the
--- portals restart without a compositor, hit systemd's start limit and
--- stay "failed" in the next session (screen sharing, file dialogs and
--- screenshot portals then don't work until reboot). Clear that and start
--- them fresh; the sleep lets DMS's own start hook push the session
--- environment (dbus-update-activation-environment) first.
+-- (modules/home/hyprland.nix), не правится вручную; пересинхронизируется при
+-- каждом `nixos-rebuild switch`, не правьте между START/END руками.
+-- Клипбордный агент SPICE для сессии, только там, где работает его системный
+-- демон (репетиция в VM; services.spice-vdagentd в hosts/mimir завязан на
+-- обнаружение QEMU/KVM facter'ом). Запускается здесь, потому что эта сессия
+-- Hyprland не выполняет XDG autostart -- единственное, что иначе запустило бы
+-- его (найдено вживую в VM, 2026-10-06). На ноутбуке сокета нет, и это ничего
+-- не делает.
+-- (Раньше: автозапуск Crow Translate ради его горячей клавиши D-Bus. У Crow 4.x
+-- нет API D-Bus, а его бинарь -- `crow`; бинд перевода ниже теперь вызывает
+-- CLI по требованию, поэтому ничего не нужно держать в фоне.)
+-- Порталы после выхода/входа (найдено вживую в VM, 2026-10-06): пользовательский
+-- менеджер systemd переживает сессию Hyprland, поэтому при выходе порталы
+-- перезапускаются без композитора, упираются в лимит запуска systemd и
+-- остаются "failed" в следующей сессии (демонстрация экрана, диалоги файлов и
+-- порталы скриншотов тогда не работают до перезагрузки). Сбросить это и
+-- запустить их заново; sleep даёт собственному хуку запуска DMS сначала
+-- протолкнуть окружение сессии (dbus-update-activation-environment).
 hl.on("hyprland.start", function()
   hl.exec_cmd("sh -c '[ -S /run/spice-vdagentd/spice-vdagent-sock ] && exec spice-vdagent'")
   hl.exec_cmd("sh -c 'sleep 2; systemctl --user reset-failed xdg-desktop-portal.service xdg-desktop-portal-hyprland.service xdg-desktop-portal-gtk.service; systemctl --user restart xdg-desktop-portal.service'")
 end)
--- (Removed 2026-11-02: an hl.on("hyprland.shutdown") hook that stopped
--- hyprland-session.target + graphical-session.target by hand. It was written
--- when Hyprland ran via plain start-hyprland (2026-10-06); the session now
--- runs under UWSM (greetd.nix; checked live: wayland-wm@hyprland.desktop.service,
--- graphical-session.target BoundBy wayland-session@hyprland.desktop.target),
--- and UWSM stops graphical-session.target itself when the compositor exits.
--- If the burst of quickshell/portal coredumps at logout comes back, this is
--- the place: git show the commit that removed it.)
+-- (Убрано 2026-11-02: хук hl.on("hyprland.shutdown"), который вручную
+-- останавливал hyprland-session.target + graphical-session.target. Он был
+-- написан, когда Hyprland запускался через простой start-hyprland (2026-10-06);
+-- теперь сессия идёт под UWSM (greetd.nix; проверено вживую:
+-- wayland-wm@hyprland.desktop.service, graphical-session.target BoundBy
+-- wayland-session@hyprland.desktop.target), и UWSM сам останавливает
+-- graphical-session.target, когда композитор завершается. Если серия
+-- coredump'ов quickshell/порталов при выходе вернётся, это то самое место:
+-- git show коммита, который это убрал.)
 -- NIXOS-MANAGED AUTOSTART BLOCK END
 
 -- NIXOS-MANAGED CURSOR BLOCK START -- managed by home-manager activation
--- (modules/home/hyprland.nix, see home.pointerCursor there); don't edit
--- between START/END by hand. DMS's Settings → Cursor writes the same
--- hl.env + setcursor pair to dms/cursor.lua -- but per Hyprland's own
--- UWSM wiki page ("Notes": "Environment variables shouldn't go in the
--- Hyprland config file", theming/XCursor vars belong in
--- ~/.config/uwsm/env instead), hl.env for XCURSOR_*/HYPRCURSOR_* was
--- the wrong layer for a withUWSM = true session -- moved to
--- home.sessionVariables + xdg.configFile."uwsm/env" below instead,
--- found live 2026-10-19 while chasing "cursor is Hyprland's own default
--- right after a fresh login" (DMS's own cursor.lua has the identical
--- issue, not something unique to this config). Only the actual
--- runtime action -- setcursor for Hyprland's own already-running
--- pointer -- stays here; it isn't an environment variable.
+-- (modules/home/hyprland.nix, см. там home.pointerCursor); не правьте
+-- между START/END руками. DMS Settings → Cursor записывает ту же пару
+-- hl.env + setcursor в dms/cursor.lua -- но по собственной вики-странице
+-- Hyprland про UWSM ("Notes": "Environment variables shouldn't go in the
+-- Hyprland config file", переменные темизации/XCursor принадлежат
+-- ~/.config/uwsm/env), hl.env для XCURSOR_*/HYPRCURSOR_* был неверным слоем
+-- для сессии withUWSM = true -- вместо этого перенесено ниже в
+-- home.sessionVariables + xdg.configFile."uwsm/env", найдено вживую
+-- 2026-10-19 при разборе "курсор -- собственный курсор Hyprland по умолчанию
+-- сразу после свежего входа" (у собственного cursor.lua у DMS точно такая же
+-- проблема, это не свойство только этого конфига). Здесь остаётся только
+-- настоящее действие во время работы -- setcursor для уже запущенного
+-- собственного указателя Hyprland; это не переменная окружения.
 hl.on("hyprland.start", function()
   hl.exec_cmd("hyprctl setcursor ${config.home.pointerCursor.name} ${toString config.home.pointerCursor.size}")
 end)
@@ -610,100 +632,105 @@ HYPRLUA
       cat >> "$TMP" <<'HYPRLUA'
 
 -- NIXOS-MANAGED BINDS START -- managed by home-manager activation
--- (modules/home/hyprland.nix), not hand-edited; re-synced on every
--- `nixos-rebuild switch`, don't edit between START/END by hand.
--- Shows DMS's own built-in keybinds cheatsheet modal.
+-- (modules/home/hyprland.nix), не правится вручную; пересинхронизируется при
+-- каждом `nixos-rebuild switch`, не правьте между START/END руками.
+-- Показывает собственное встроенное модальное окно-шпаргалку по биндам у DMS.
 hl.bind("SUPER + slash", hl.dsp.exec_cmd("dms ipc call hypr toggleBinds"))
--- Screenshots via grimblast (DMS's own screenshot IPC is niri-only, see
--- comment above this activation script's home.packages entry) --
--- "copysave" copies to clipboard AND writes a file in one shot, the
--- scheme recommended on Hyprland's own Screenshots & Recording wiki
--- page: bare Print = region select, Shift+Print = whole screen,
--- Super+Print = focused window only.
+-- Скриншоты через grimblast (собственный IPC скриншотов у DMS работает только
+-- в niri, см. комментарий выше записи home.packages этого скрипта activation)
+-- -- "copysave" копирует в буфер обмена И пишет файл за один раз, схема,
+-- рекомендованная на собственной вики-странице Hyprland Screenshots &
+-- Recording: голый Print = выбор области, Shift+Print = весь экран,
+-- Super+Print = только окно в фокусе.
 hl.bind("Print", hl.dsp.exec_cmd("grimblast copysave area"))
 hl.bind("SHIFT + Print", hl.dsp.exec_cmd("grimblast copysave screen"))
 hl.bind("SUPER + Print", hl.dsp.exec_cmd("grimblast copysave active"))
--- Annotate: opens the region capture in swappy (arrows/text/blur/shapes)
--- instead of saving it directly, via grimblast's own `edit` action --
--- GRIMBLAST_EDITOR set inline in the command string, not exported
--- globally, so it only affects this one bind and leaves the copysave
--- binds above (which don't call `edit` at all) unaffected either way.
+-- Аннотация: открывает захват области в swappy (стрелки/текст/размытие/фигуры)
+-- вместо прямого сохранения, через собственное действие `edit` у grimblast --
+-- GRIMBLAST_EDITOR задаётся прямо в строке команды, а не экспортируется
+-- глобально, так что влияет только на этот один бинд и не затрагивает
+-- copysave-бинды выше (которые `edit` вообще не вызывают) ни в ту, ни в другую
+-- сторону.
 hl.bind("SUPER + SHIFT + Print", hl.dsp.exec_cmd("GRIMBLAST_EDITOR=swappy grimblast edit area"))
--- Screen recording (screenrec, see home.packages): press once to start,
--- same keys again to stop; files in ~/Pictures/Screenshots (next to the screenshots). Region / whole
--- screen. SUPER+R alone is DMS's togglesplit, these combos are free.
+-- Запись экрана (screenrec, см. home.packages): нажать один раз, чтобы
+-- начать, те же клавиши снова -- остановить; файлы в ~/Pictures/Screenshots (рядом со скриншотами). Область / весь
+-- экран. SUPER+R сам по себе -- togglesplit у DMS, эти комбинации свободны.
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("screenrec area"))
 hl.bind("SUPER + CTRL + R", hl.dsp.exec_cmd("screenrec screen"))
--- Windows-style Win key (asked for 2026-10-06):
--- - a tap of Win alone opens DMS's app launcher/search, like the Start
---   menu. A lone modifier can only be bound as a *release* bind
---   (`bindr = SUPER, SUPER_L, ...` in hyprlang, `release = true` here); the
---   syntax was checked against the running Hyprland 0.56.1 (registered as
---   bindr, key SUPER_L). SUPER+Space (DMS's default) stays as a fallback in
---   case the tap also fires after other Win combos on your keyboard.
--- - Win+E opens the file manager (Nautilus, desktop-apps.nix).
+-- Клавиша Win как в Windows (просили 2026-10-06):
+-- - одиночное нажатие Win открывает лаунчер приложений/поиск DMS, как меню
+--   «Пуск». Одинокий модификатор можно привязать только как bind на
+--   *отпускание* (`bindr = SUPER, SUPER_L, ...` в hyprlang, `release = true`
+--   здесь); синтаксис проверен на запущенном Hyprland 0.56.1 (зарегистрирован
+--   как bindr, клавиша SUPER_L). SUPER+Space (по умолчанию у DMS) остаётся как
+--   запасной вариант на случай, если нажатие срабатывает ещё и после других
+--   комбинаций с Win на вашей клавиатуре.
+-- - Win+E открывает файловый менеджер (Nautilus, desktop-apps.nix).
 hl.bind("SUPER + SUPER_L", hl.dsp.exec_cmd("dms ipc call spotlight toggle"), { release = true })
 hl.bind("SUPER + E", hl.dsp.exec_cmd("nautilus"))
--- One lock (simplified 2026-11-02: the separate "lock + monitors off" combo
--- and the live-wallpaper/lock-video machinery were removed on request).
--- Win+L is a plain DMS lock. DMS's own factory binds.lua also ships
--- "SUPER + ALT + L" for the same plain `lock` -- left alone, same behaviour.
+-- Одна блокировка (упрощено 2026-11-02: отдельная комбинация «блокировка +
+-- выключение мониторов» и механизм живых обоев/видео блокировки убраны по
+-- просьбе). Win+L -- обычная блокировка DMS. Собственный заводской binds.lua у
+-- DMS тоже поставляет "SUPER + ALT + L" для той же простой `lock` -- не тронуто,
+-- то же поведение.
 hl.bind("SUPER + L", hl.dsp.exec_cmd("dms ipc call lock lock"))
 
--- 2026-10-21: this switcher moved from Win+Tab to Win+` (grave). DMS already binds
--- SUPER+TAB to its overview (all windows, `dms ipc call hypr toggleOverview`,
--- dms/binds.lua), and this file bound SUPER+Tab too (hyprctl binds showed both,
--- modmask 64): one press opened the overview AND entered the submap below, the
--- overview took the keyboard and Tab went to the wrong place -- the "crooked"
--- behaviour. Win+Tab is now only DMS's overview (mouse/arrows pick a window or
--- workspace; it has no Tab cycling), Win+` (grave, the key above Tab) is the
--- blind quick switcher; Alt+Tab is left alone (the browser uses it).
+-- 2026-10-21: этот переключатель переехал с Win+Tab на Win+` (grave). У DMS уже
+-- есть SUPER+TAB на его обзор (все окна, `dms ipc call hypr toggleOverview`,
+-- dms/binds.lua), и этот файл тоже привязывал SUPER+Tab (hyprctl binds показал
+-- оба, modmask 64): одно нажатие открывало обзор И входило в submap ниже, обзор
+-- забирал клавиатуру, а Tab уходил не туда -- «кривое» поведение. Win+Tab
+-- теперь только обзор DMS (окно или рабочее пространство выбираются
+-- мышью/стрелками; перебора по Tab там нет), Win+` (grave, клавиша над Tab) --
+-- быстрый слепой переключатель; Alt+Tab не тронут (им пользуется браузер).
 --
--- Window switcher. Re-added at the user's request after a
--- round trip (removed once as "works strangely"; see git history,
--- commit e8a3b7c, for the original two-false-starts story: DMS's
--- factory "SUPER + TAB" has a casing bug that silently no-ops it, and
--- Hyprland's own cyclenext dispatcher only cycles within the current
--- workspace, upstream closed the cross-workspace request as "not
--- planned"). That version hand-rolled cross-workspace cycling but
--- moved REAL keyboard focus to the candidate window on every single
--- Tab press -- reported live 2026-10-19 as "it catches focus on them,
--- so I sometimes type in the console": holding Super and tapping Tab
--- repeatedly, any stray keystroke (or just tapping one step too many)
--- was already landing in whatever window the cycle happened to be on
--- at that moment, not a safe preview.
+-- Переключатель окон. Добавлен заново по просьбе пользователя после круга
+-- туда-обратно (был однажды убран как "работает странно"; см. историю git,
+-- коммит e8a3b7c, про исходную историю двух неудачных стартов: у заводского
+-- "SUPER + TAB" у DMS баг в регистре символов, из-за которого он молча ничего
+-- не делает, а собственный диспетчер cyclenext у Hyprland циклится только в
+-- пределах текущего рабочего пространства, запрос на межпространственный
+-- вариант апстрим закрыл как "not planned"). Та версия вручную реализовывала
+-- переключение между рабочими пространствами, но переносила НАСТОЯЩИЙ фокус
+-- клавиатуры на окно-кандидат при каждом отдельном нажатии Tab -- сообщено
+-- вживую 2026-10-19 как "оно перехватывает фокус на них, так что я иногда
+-- печатаю в консоли": при удержании Super и повторных нажатиях Tab любое
+-- лишнее нажатие клавиши (или просто на один шаг больше) уже попадало в то
+-- окно, на котором цикл случайно оказывался в тот момент, а не в безопасный
+-- предпросмотр.
 --
--- Also found live in the same report, separately: the submap this
--- lives in (wiki.hypr.land/configuring/core/binds/submaps/) was
--- confirmed GENUINELY stuck active (`hl.get_current_submap()` returned
--- "windowswitch") with Escape not having gotten the user out -- fixed
--- for that session by dispatching `hl.dsp.submap("reset")` by hand, but
--- the underlying unreliability (upstream submap-exit-bind flakiness --
--- a related, not identical, case is documented at github.com/hyprwm/
--- Hyprland/discussions/14733) isn't something this config can fully
--- rule out going forward.
+-- Также найдено вживую в том же сообщении, отдельно: submap, в котором это
+-- живёт (wiki.hypr.land/configuring/core/binds/submaps/), был
+-- ПО-НАСТОЯЩЕМУ застрявшим активным (`hl.get_current_submap()` возвращал
+-- "windowswitch"), и Escape не вывел пользователя -- исправлено для той сессии
+-- ручной отправкой `hl.dsp.submap("reset")`, но лежащую в основе
+-- ненадёжность (нестабильность бинда выхода из submap в апстриме -- родственный,
+-- но не тот же самый случай задокументирован на github.com/hyprwm/
+-- Hyprland/discussions/14733) этот конфиг не может полностью исключить в
+-- дальнейшем.
 --
--- What addressed both reports, as of 2026-11-02:
--- 1. (Superseded 2026-10-21, see "Instant switching" below: focus DOES move
---    on every step again -- the window itself is the preview -- and Escape
---    returns to the window you started from. The 2026-10-19 version moved
---    only an index and focused once on release.)
--- 2. A one-shot timer (`hl.timer`, confirmed live elsewhere in this
---    session to fire in milliseconds) started the moment the submap
---    is entered force-exits it after 8s if something has gone wrong
---    and neither Escape nor releasing Super got out on their own --
---    guarantees this can't leave the session stuck the way it did
---    live, regardless of whether the upstream flakiness above is ever
---    fully root-caused.
+-- Что решило оба сообщения, по состоянию на 2026-11-02:
+-- 1. (Заменено 2026-10-21, см. "Instant switching" ниже: фокус СНОВА
+--    переносится на каждом шаге -- само окно служит предпросмотром -- а Escape
+--    возвращает в окно, с которого вы начали. Версия от 2026-10-19 двигала
+--    только индекс и фокусировала один раз при отпускании.)
+-- 2. Одноразовый таймер (`hl.timer`, подтверждено вживую в другом месте этой
+--    сессии, что срабатывает за миллисекунды), запускаемый в момент входа в
+--    submap, принудительно выходит из него через 8 с, если что-то пошло не
+--    так, и ни Escape, ни отпускание Super сами не вывели -- гарантирует,
+--    что это не оставит сессию застрявшей, как это было вживую, независимо
+--    от того, будет ли когда-нибудь полностью найдена первопричина
+--    ненадёжности апстрима выше.
 local altTabWindows = {}
 local altTabIndex = 1
 local altTabOrigin = nil
 
--- Instant switching (2026-10-21): the toast with the window list was dropped
--- (spawning `dms ipc` on every step made it laggy). Focus now moves on every
--- step, in-process, so the window itself is the feedback; Escape returns to
--- the window you started from. The list is a snapshot taken when Win+grave is
--- pressed, most recently used first, so repeated steps walk it in order.
+-- Мгновенное переключение (2026-10-21): тост со списком окон убран (запуск
+-- `dms ipc` на каждом шаге вызывал лаги). Теперь фокус переносится на каждом
+-- шаге, внутри процесса, так что обратной связью служит само окно; Escape
+-- возвращает в окно, с которого вы начали. Список -- снимок, сделанный при
+-- нажатии Win+grave, в порядке недавнего использования, так что повторные
+-- шаги идут по нему по порядку.
 local function altTabFocus(w)
   if w then
     hl.dispatch(hl.dsp.focus({ window = "address:" .. w.address }))
@@ -734,9 +761,9 @@ hl.bind("SUPER + grave", function()
   end, { timeout = 8000, type = "oneshot" })
 end)
 hl.define_submap("windowswitch", function()
-  -- Super is held the whole time, so every key is listed with SUPER too
-  -- (Hyprland matches modifiers exactly). Inside the submap both ` and Tab
-  -- step through the windows; Shift goes backwards.
+  -- Super удерживается всё время, поэтому каждая клавиша перечислена и с SUPER
+  -- (Hyprland сопоставляет модификаторы точно). Внутри submap и ` , и Tab
+  -- шагают по окнам; Shift -- назад.
   for _, k in ipairs({ "grave", "Tab" }) do
     hl.bind(k, function() altTabStep(1) end, { repeating = true })
     hl.bind("SUPER + " .. k, function() altTabStep(1) end, { repeating = true })
@@ -746,29 +773,29 @@ hl.define_submap("windowswitch", function()
   hl.bind("SUPER + SUPER_L", function()
     hl.dispatch(hl.dsp.submap("reset"))
   end, { release = true })
-  -- Cancel: no confirm call, nothing gets focused -- just back to
-  -- whatever was already focused before Win+Tab was pressed. Wiki's
-  -- own explicit warning: always keep an escape hatch out of a submap
-  -- in case the release-bind above doesn't fire for some reason (the
-  -- 8s timer above is the second, belt-and-suspenders fallback for the
-  -- same reason).
+  -- Отмена: без вызова подтверждения, ничто не получает фокус -- просто
+  -- обратно к тому, что уже было в фокусе до нажатия Win+Tab. Собственное
+  -- явное предупреждение вики: всегда оставляйте аварийный выход из submap на
+  -- случай, если бинд на отпускание выше почему-то не сработает (таймер на 8 с
+  -- выше -- второй, подстраховочный запасной вариант по той же причине).
   hl.bind("Escape", function()
     altTabFocus(altTabOrigin)
     hl.dispatch(hl.dsp.submap("reset"))
   end)
 end)
--- Translate the current selection (system-plan.md §5.11): SUPER+ALT+T runs
--- translate-selection (home.packages) -- selected text -> Dialect's window
--- (ru<->en picked by script). SUPER+T is taken by DMS's terminal bind (seeded into
--- dms/binds-user.lua by `dms setup`), SUPER+ALT+T is free there.
+-- Перевести текущее выделение (system-plan.md §5.11): SUPER+ALT+T запускает
+-- translate-selection (home.packages) -- выделенный текст -> окно Dialect
+-- (ru<->en выбирается скриптом). SUPER+T занят биндом терминала у DMS (засеян в
+-- dms/binds-user.lua командой `dms setup`), SUPER+ALT+T там свободен.
 hl.bind("SUPER + ALT + T", hl.dsp.exec_cmd("translate-selection"))
 -- NIXOS-MANAGED BINDS END
 HYPRLUA
       mv -f "$TMP" "$BINDS_USER"
     fi
 
-    # Explicit reload of every running Hyprland of this user, after both
-    # files are in place (no-op at boot, when none is running yet).
+    # Явная перезагрузка каждого запущенного Hyprland этого пользователя,
+    # после того как оба файла на месте (при загрузке ничего не делает, когда
+    # ещё никакой не запущен).
     for inst in "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr/*/; do
       [ -S "$inst.socket.sock" ] || continue
       HYPRLAND_INSTANCE_SIGNATURE="$(basename "$inst")" \

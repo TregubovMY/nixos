@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Temporarily let the coding agent into a VM rehearsal over SSH,
-# with one short command typed in the VM (docs/vm-check.md):
+# Временно пускает агента для кода в репетицию в VM по SSH, одной короткой
+# командой, набранной в VM (docs/vm-check.md):
 #
 #   cd ~/code/nixos && git pull && bin/vm-ssh-on
 #
-# - Refuses to run anywhere but a QEMU/KVM guest: this must never open SSH
-#   on the real laptop.
-# - Key-only login for user max with the throwaway public key below (its
-#   private half exists only in the agent's session scratchpad).
-# - `nixos-rebuild test`, not `switch`: active now, NOT added to the boot
-#   menu, so a reboot removes SSH again. The config edit needed for the
-#   build is reverted right after, the working tree stays clean.
+# - Отказывается запускаться где-либо, кроме гостя QEMU/KVM: это никогда не
+#   должно открывать SSH на настоящем ноутбуке.
+# - Вход только по ключу для пользователя max с одноразовым публичным ключом
+#   ниже (его закрытая половина существует только в рабочем каталоге сессии
+#   агента).
+# - `nixos-rebuild test`, а не `switch`: действует сейчас, НЕ добавляется в
+#   меню загрузки, так что перезагрузка снова убирает SSH. Правка конфига,
+#   нужная для сборки, откатывается сразу после, рабочее дерево остаётся
+#   чистым.
 set -euo pipefail
 
 KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDMaTtpdI8VBKMt5RfqSTt5oa9yh/dM6Ks6trpc17jwb claude-vm-check'

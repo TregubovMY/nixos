@@ -32,10 +32,10 @@ let
     { proto = "tcp"; port = vncPort; }
     { proto = "tcp"; port = localsendPort; }
     { proto = "udp"; port = localsendPort; }
-    # KDE Connect (desktop-apps.nix, programs.kdeconnect): its module opens
-    # 1714-1764 tcp+udp to EVERY address via allowedT/UPortRanges. Review
-    # 2026-11-02 (M8): with lanOnly those ranges are force-emptied below and
-    # opened here for the LAN ranges only, like everything else.
+    # KDE Connect (desktop-apps.nix, programs.kdeconnect): его модуль открывает
+    # 1714-1764 tcp+udp для ВСЕХ адресов через allowedT/UPortRanges. Ревью
+    # 2026-11-02 (M8): при lanOnly эти диапазоны принудительно опустошаются
+    # ниже и открываются здесь только для диапазонов LAN, как и всё остальное.
     { proto = "tcp"; port = "1714:1764"; }
     { proto = "udp"; port = "1714:1764"; }
   ];
@@ -195,10 +195,11 @@ in
           map (p: "iptables -A nixos-fw -s ${r} -p ${p.proto} --dport ${toString p.port} -j nixos-fw-accept") openPorts
         ) lanRanges
       );
-      # See openPorts: KDE Connect's own "open to everyone" ranges are
-      # replaced by the LAN-only rules above. mkForce empties ALL port ranges
-      # -- KDE Connect is the only module setting any (checked 2026-11-02);
-      # a new one would have to go into openPorts too.
+      # См. openPorts: собственные диапазоны KDE Connect «открыто для всех»
+      # заменены правилами только для LAN выше. mkForce опустошает ВСЕ
+      # диапазоны портов -- KDE Connect единственный модуль, который их
+      # задаёт (проверено 2026-11-02); любой новый тоже придётся добавить в
+      # openPorts.
       allowedTCPPortRanges = lib.mkForce [ ];
       allowedUDPPortRanges = lib.mkForce [ ];
     } else {

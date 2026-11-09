@@ -1,11 +1,13 @@
--- Vendored verbatim from LazyVim/starter's lua/config/lazy.lua (fetched
--- fresh, not assumed -- see docs/superpowers/specs/
--- 2026-08-11-neovim-base-design.md "What was verified before writing
--- this"). This is genuinely impure: it `git clone`s lazy.nvim itself at
--- first run if not already present, then lazy.nvim clones every plugin
--- LazyVim's default spec pulls in. Not worked around -- that's the
--- accepted tradeoff of choosing LazyVim over a fully-declarative
--- alternative like nixvim.
+-- Вендорено дословно из lua/config/lazy.lua в LazyVim/starter (скачано
+-- свежим, а не предположено -- см. docs/superpowers/specs/
+-- 2026-08-11-neovim-base-design.md, раздел "What was verified before
+-- writing this"). Это по-настоящему нечисто: при первом запуске он
+-- выполняет `git clone` самого lazy.nvim, если его ещё нет, а затем
+-- lazy.nvim клонирует каждый плагин, который подтягивает спецификация
+-- LazyVim по умолчанию. Не обходится -- это принятая цена выбора LazyVim
+-- вместо полностью декларативной альтернативы вроде nixvim.
+-- Остальные комментарии файла -- апстримные, оставлены на английском как
+-- есть, чтобы файл сверялся с starter без шума в диффе.
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
 if not (vim.uv or vim.loop).fs_stat(lazypath) then
   local lazyrepo = "https://github.com/folke/lazy.nvim.git"

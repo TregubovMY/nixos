@@ -1,21 +1,22 @@
-# GRAY ZONE -- off by default: `dsh-setup claude-sdk` asks for confirmation.
+# СЕРАЯ ЗОНА -- по умолчанию выключено: `dsh-setup claude-sdk` просит подтверждение.
 #
-# The official Claude Code subagent for dsh. It is built on the Claude Agent
-# SDK, which runs Claude Code's own binary (the SDK ships per-platform
-# packages) and signs in through it -- but it is a third-party tool driving
-# YOUR subscription. Anthropic's Legal and Compliance page says developers
-# building products on the Agent SDK "should use API key authentication"
-# and that they may not "route requests through Free, Pro, or Max plan
-# credentials on behalf of their users"; limits are described as assuming
-# "ordinary, individual usage of Claude Code and the Agent SDK". Personal
-# use on your own machine is not excluded in so many words, but it is not
-# the blessed path either (the blessed one is the unmodified `claude`
-# binary: the `conductor` skill and kandev's CLI-passthrough profile).
-# Decision recorded 2026-10-06: allowed as an opt-in experiment, no API key.
-# `claude -p` and the SDK are one category for Anthropic's (currently paused)
-# separate-credit plan, so this gains nothing on that front.
+# Официальный субагент Claude Code для dsh. Он построен на Claude Agent SDK,
+# который запускает собственный бинарь Claude Code (SDK поставляет пакеты под
+# каждую платформу) и входит через него -- но это сторонний инструмент,
+# работающий на ВАШЕЙ подписке. Страница Legal and Compliance у Anthropic
+# говорит, что разработчики, строящие продукты на Agent SDK, "should use API key
+# authentication" и что они не могут "route requests through Free, Pro, or Max
+# plan credentials on behalf of their users"; лимиты описаны как рассчитанные на
+# "ordinary, individual usage of Claude Code and the Agent SDK". Личное
+# использование на своей машине прямо не исключено, но и не является
+# одобренным путём (одобренный -- немодифицированный бинарь `claude`:
+# навык `conductor` и профиль CLI-passthrough у kandev).
+# Решение записано 2026-10-06: разрешено как опциональный эксперимент, без
+# ключа API. `claude -p` и SDK -- одна категория для (сейчас приостановленного)
+# отдельного кредитного плана Anthropic, так что на этом фронте это ничего не
+# даёт.
 #
-# npm dist-tag `latest` of this package is stale (0.0.1-rc.1); `next` =
-# 0.2.0-rc.2 matches our dsh.
+# npm dist-tag `latest` этого пакета устарел (0.0.1-rc.1); `next` =
+# 0.2.0-rc.2 соответствует нашему dsh.
 
 @deepseek-ai/dsh-subagent-claude-code@0.2.0-rc.2

@@ -1,30 +1,32 @@
-# Managed settings of Claude Code on the HOST (/etc/claude-code/managed-settings.json).
+# Managed settings Claude Code на ХОСТЕ (/etc/claude-code/managed-settings.json).
 #
-# Why (review 2026-11-02, finding C1): the whole ~/.local/share/claude-accounts
-# tree is mounted read-write into agent-vm (modules/nixos/agent-vm.nix) so
-# sessions and logins are shared. settings.json/CLAUDE.md are bind-mounted
-# read-only there, but root in the VM can undo that, and .claude.json stays
-# writable -- anything planted is read by the NEXT `claude` started on the
-# host, outside the VM. Two of the keys that run code:
-# - hooks: shell commands on SessionStart etc.
-#   -> allowManagedHooksOnly = true: only hooks from managed settings run
-#   (there are none), so user/project/plugin hooks are ignored.
-# - mcpServers (in .claude.json): a stdio MCP server is a command to run.
-#   -> allowManagedMcpServersOnly + allowedMcpServers with the ONE server we
-#   register ourselves (playwright, claude-use sync), matched by its command
-#   (`serverCommand`) and NOT by name: the docs say plainly that a serverName
-#   entry is no security control, the user (here: the agent) chooses names.
-#   Docs: https://code.claude.com/docs/en/managed-mcp.md
-# Other command-running keys (statusLine, apiKeyHelper, ...) are stripped from
-# the account files by `claude-use sync` itself (bin/claude-use).
+# Зачем (ревью 2026-11-02, находка C1): всё дерево ~/.local/share/claude-accounts
+# смонтировано на запись в agent-vm (modules/nixos/agent-vm.nix), чтобы сессии
+# и логины были общими. settings.json/CLAUDE.md там смонтированы bind'ом только
+# для чтения, но root в VM может это отменить, а .claude.json остаётся
+# доступным на запись -- всё подложенное прочтёт СЛЕДУЮЩИЙ `claude`, запущенный
+# на хосте, вне VM. Два ключа, которые запускают код:
+# - hooks: shell-команды на SessionStart и т.п.
+#   -> allowManagedHooksOnly = true: выполняются только хуки из managed settings
+#   (их нет), так что хуки пользователя/проекта/плагинов игнорируются.
+# - mcpServers (в .claude.json): stdio-сервер MCP -- это команда для запуска.
+#   -> allowManagedMcpServersOnly + allowedMcpServers с ЕДИНСТВЕННЫМ сервером,
+#   который регистрируем мы сами (playwright, claude-use sync), сопоставляется
+#   по его команде (`serverCommand`), а НЕ по имени: в документации прямо
+#   сказано, что запись serverName -- не средство безопасности, имена выбирает
+#   пользователь (здесь: агент).
+#   Документация: https://code.claude.com/docs/en/managed-mcp.md
+# Остальные ключи, запускающие команды (statusLine, apiKeyHelper, ...), сам
+# `claude-use sync` вычищает из файлов аккаунтов (bin/claude-use).
 #
-# allowManagedPermissionRulesOnly is NOT set here on purpose: the host's
-# allow/ask/deny lists live in the account settings (claude-accounts.nix) and
-# would stop applying. Not covered by this file: transcripts in shared/projects
-# (a forged transcript can steer `claude --continue`) -- see docs/AGENT-VM.md.
+# allowManagedPermissionRulesOnly здесь НЕ задан намеренно: списки
+# allow/ask/deny хоста живут в настройках аккаунта (claude-accounts.nix) и
+# перестали бы действовать. Этим файлом не покрыто: транскрипты в
+# shared/projects (поддельный транскрипт может направлять `claude --continue`)
+# -- см. docs/AGENT-VM.md.
 #
-# Applies to Claude Code started on the host. The VM has its own /etc and
-# its own managed-settings.json (agent-vm.nix).
+# Действует для Claude Code, запущенного на хосте. У VM свой /etc и свой
+# managed-settings.json (agent-vm.nix).
 { pkgs, ... }:
 let
   claudeAccounts = pkgs.callPackage ./packages/claude-accounts.nix { };

@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
-# agent-vm -- control the agent microVM (modules/nixos/agent-vm.nix;
-# design: docs/superpowers/specs/2026-10-30-agent-vm-design.md).
+# agent-vm -- управление microVM агентов (modules/nixos/agent-vm.nix;
+# дизайн: docs/superpowers/specs/2026-10-30-agent-vm-design.md).
 #
-# ONE VM. What it sees of the host is the list `agentVm.mounts` in the host
-# config, mounted at the SAME paths, so a command run in a project folder on
-# the host runs in the same folder in the VM and claude-code sessions are the
-# same on both sides (it keys them by working directory).
+# ОДНА VM. То, что она видит на хосте, -- это список `agentVm.mounts` в
+# конфиге хоста, смонтированный по ТЕМ ЖЕ путям, так что команда, запущенная
+# в папке проекта на хосте, выполняется в той же папке в VM, а сессии
+# claude-code одинаковы с обеих сторон (он привязывает их к рабочему каталогу).
 #
-#   agent-vm up                      start the VM, write the git identity, wait for ssh, print URLs
-#   agent-vm down                    stop it (the disks stay)
-#   agent-vm claude [--account A] [claude args...]
-#                                    claude-code in the VM, in the folder you are in
-#   agent-vm shell [command...]      shell (or a command) in the VM, in the folder you are in
-#   agent-vm account [NAME | --auto] show / set the account the VM uses by default
-#                                    (--auto: back to the path rules, ~/.config/claude-accounts/rules)
-#   agent-vm forward PORT...         open 127.0.0.1:PORT on the host -> the VM's PORT (ssh -L, background;
-#                                    5432 = its Postgres, 6379 = its Redis)
-#   agent-vm docker-load IMAGE...    copy images from the host's podman/docker into the VM's Docker;
-#                                    IMAGE may be a glob (`registry/team/*`), no tag = all tags
-#   agent-vm docker-load --all       every tagged image of the host
-#   agent-vm docker-load             the list agentVm.dockerImages (also done by `up`)
+#   agent-vm up                      запустить VM, записать идентичность git, дождаться ssh, напечатать URL
+#   agent-vm down                    остановить её (диски остаются)
+#   agent-vm claude [--account A] [аргументы claude...]
+#                                    claude-code в VM, в папке, где вы находитесь
+#   agent-vm shell [команда...]      оболочка (или команда) в VM, в папке, где вы находитесь
+#   agent-vm account [ИМЯ | --auto]  показать / задать аккаунт, который VM использует по умолчанию
+#                                    (--auto: обратно к правилам по пути, ~/.config/claude-accounts/rules)
+#   agent-vm forward ПОРТ...         открыть 127.0.0.1:ПОРТ на хосте -> ПОРТ в VM (ssh -L, в фоне;
+#                                    5432 = её Postgres, 6379 = её Redis)
+#   agent-vm docker-load ОБРАЗ...    скопировать образы из podman/docker хоста в Docker VM;
+#                                    ОБРАЗ может быть маской (`registry/team/*`), без тега = все теги
+#   agent-vm docker-load --all       каждый образ хоста с тегом
+#   agent-vm docker-load             список agentVm.dockerImages (его же выполняет `up`)
 #   agent-vm status | urls | test | reset
-#   agent-vm mounts                  what is mounted (host path = VM path)
+#   agent-vm mounts                  что смонтировано (путь на хосте = путь в VM)
 #
-# `ai --vm` is the same as `agent-vm claude`.
+# `ai --vm` то же самое, что `agent-vm claude`.
 #
-# The wrapper in agent-vm.nix sets AGENT_VM_* and puts ssh/curl on PATH.
+# Обёртка в agent-vm.nix задаёт AGENT_VM_* и кладёт ssh/curl в PATH.
 set -euo pipefail
 
 state_dir=${AGENT_VM_STATE_DIR:?run via the agent-vm wrapper from agent-vm.nix}
@@ -39,9 +39,9 @@ account_file="${XDG_CONFIG_HOME:-$HOME/.config}/agent-vm/account"
 
 die() { echo "agent-vm: $*" >&2; exit 1; }
 
-# The guest is on a private bridge reachable only from this host, and its
-# host key changes whenever the disk is reset: pinning it would only produce
-# false alarms, so known_hosts is switched off for this one address.
+# Гость сидит на частном мосту, доступном только с этого хоста, а его ключ
+# хоста меняется при каждом сбросе диска: закрепление ключа давало бы только
+# ложные тревоги, поэтому для этого одного адреса known_hosts отключён.
 ssh_opts=(-i "$state_dir/id_ed25519" -o IdentitiesOnly=yes
   -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
 vm_ssh() { ssh "${ssh_opts[@]}" -o ConnectTimeout=3 "$vm_user@$guest_ip" "$@"; }
@@ -60,7 +60,7 @@ wait_ssh() {
   return 1
 }
 
-# Is $1 (a real path) inside one of the mounted project directories?
+# Лежит ли $1 (настоящий путь) внутри одного из смонтированных каталогов проектов?
 covered() {
   local d
   while IFS= read -r d; do
@@ -70,16 +70,16 @@ covered() {
   return 1
 }
 
-# Quote every argument for the remote shell (ssh joins them with spaces).
+# Проэкранировать каждый аргумент для удалённой оболочки (ssh склеивает их пробелами).
 quote_args() { printf '%q ' "$@"; }
 
-# Git identity without the rest of the host's git setup, for the VM: the
-# agent commits as you, you push/pull on the host (there is no ssh in the
-# VM). Same idea as agent-sandbox: only user.*, init/pull defaults and the
-# host's includeIf blocks (another identity per directory, e.g. the work
-# e-mail). An included file lives in $HOME, which the VM does not have, so
-# its user.* values are copied into a file of their own. No gpg signing
-# (no key in the VM). Read by the guest as the SYSTEM git config.
+# Идентичность git без остальной настройки git хоста, для VM: агент коммитит
+# от вашего имени, а push/pull вы делаете на хосте (в VM нет ssh). Та же идея,
+# что у agent-sandbox: только user.*, умолчания init/pull и блоки includeIf
+# хоста (другая идентичность на каталог, например рабочий e-mail). Подключаемый
+# файл лежит в $HOME, которого у VM нет, поэтому его значения user.*
+# копируются в отдельный файл. Без подписи gpg (в VM нет ключа). Гость читает
+# это как СИСТЕМНЫЙ конфиг git.
 write_gitconfig() {
   local out="$state_dir/share/gitconfig" k v key path dir n=0 inc
   : >"$out"
@@ -105,20 +105,20 @@ write_gitconfig() {
   done < <(git config --global --get-regexp '^includeif\.gitdir:.*\.path$' 2>/dev/null || true)
 }
 
-# ---- Host images -> the VM's Docker ----------------------------------------
-# The VM has its own Docker (own disk); the host's images are never shared
-# live -- that would need the host's socket/storage in the VM. They are
-# copied: `podman save | ssh vm docker load`.
+# ---- Образы хоста -> Docker VM ----------------------------------------------
+# У VM свой Docker (свой диск); образы хоста никогда не делятся вживую -- для
+# этого в VM понадобились бы сокет/хранилище хоста. Они копируются:
+# `podman save | ssh vm docker load`.
 #
-# Skipping what is already there: the image ID can NOT be compared across
-# the two sides -- `podman save` rewrites the image config into the
-# docker-archive format, so the VM gets another ID (checked live 2026-11-03:
-# koalaman/shellcheck:stable 1b75f92c... on the host, 0d4647aa... in the VM).
-# So the VM keeps a map "host ID -> VM ID" of what was copied
-# (~/.local/state/agent-vm/docker-loaded, on its home disk). An image is
-# skipped when its host ID is in the map AND that VM ID still exists in the
-# VM's Docker (a reset docker.img makes it copy again); another tag of an
-# already copied image is just `docker tag`ged, no second transfer.
+# Пропуск того, что уже есть: ID образа НЕЛЬЗЯ сравнивать между двумя
+# сторонами -- `podman save` переписывает конфиг образа в формат
+# docker-archive, поэтому VM получает другой ID (проверено вживую 2026-11-03:
+# koalaman/shellcheck:stable 1b75f92c... на хосте, 0d4647aa... в VM). Поэтому
+# VM ведёт карту "ID хоста -> ID VM" того, что было скопировано
+# (~/.local/state/agent-vm/docker-loaded, на её домашнем диске). Образ
+# пропускается, когда его ID хоста есть в карте И этот ID VM всё ещё есть в
+# Docker VM (сброс docker.img заставляет скопировать снова); другой тег уже
+# скопированного образа просто получает `docker tag`, без второй передачи.
 
 host_engine() {
   if command -v podman >/dev/null; then echo podman
@@ -126,10 +126,10 @@ host_engine() {
   else die "no podman/docker on the host"; fi
 }
 
-# docker.io/library/postgres:16 -> postgres:16 (how Docker shows such names).
+# docker.io/library/postgres:16 -> postgres:16 (так Docker показывает такие имена).
 short_name() { local n=${1#docker.io/}; printf '%s' "${n#library/}"; }
 
-# "name id" for every tagged image on the host.
+# "имя id" для каждого образа с тегом на хосте.
 host_images() {
   local n id
   "$eng" images --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' | while read -r n id; do
@@ -139,9 +139,9 @@ host_images() {
   done | sort -u
 }
 
-# Patterns -> "name id" lines. A pattern is matched as a shell glob against
-# the full name and the short one; without a tag it means all its tags
-# (`postgres` = `postgres:*`, `harbor/team/*` = everything under it).
+# Шаблоны -> строки "имя id". Шаблон сопоставляется как shell-маска с полным
+# именем и с коротким; без тега он означает все его теги
+# (`postgres` = `postgres:*`, `harbor/team/*` = всё под ним).
 resolve_images() {
   local all p n id hit
   all="$(host_images)"
@@ -150,7 +150,7 @@ resolve_images() {
     hit=0
     while read -r n id; do
       [ -n "$n" ] || continue
-      # shellcheck disable=SC2053  # unquoted right side: glob match on purpose
+      # shellcheck disable=SC2053  # правая часть без кавычек: сопоставление с маской намеренно
       if [[ $n == $p || $(short_name "$n") == $p ]]; then echo "$n $id"; hit=1; fi
     done <<<"$all"
     [ "$hit" = 1 ] || echo "agent-vm: no host image matches $p" >&2
@@ -162,14 +162,14 @@ docker_load() {
   eng="$(host_engine)"
   list="$(resolve_images "$@")"
   [ -n "$list" ] || { echo "agent-vm: nothing to copy" >&2; return 1; }
-  # shellcheck disable=SC2016  # expanded by the remote shell
+  # shellcheck disable=SC2016  # раскрывается удалённой оболочкой
   vm_state="$(vm_ssh 'f=~/.local/state/agent-vm/docker-loaded; cat "$f" 2>/dev/null; echo "--- ids"; docker images --no-trunc --format "{{.Repository}}:{{.Tag}} {{.ID}}"')" \
     || { echo "agent-vm: the VM's Docker does not answer" >&2; return 1; }
   map="${vm_state%%--- ids*}"
   vm_names="${vm_state#*--- ids}"
   vm_ids="$(while read -r _ vmid; do echo "$vmid"; done <<<"$vm_names")"
   while read -r n hid; do
-    # The newest line for this host ID wins (the map is append-only).
+    # Побеждает самая новая строка для этого ID хоста (карта только дописывается).
     vmid="$(while read -r h v; do if [ "$h" = "$hid" ]; then echo "$v"; fi; done <<<"$map" | tail -n1)"
     if [ -n "$vmid" ] && grep -qxF -- "$vmid" <<<"$vm_ids"; then
       cur="$(while read -r vn v; do if [ "$vn" = "$(short_name "$n")" ]; then echo "$v"; fi; done <<<"$vm_names")"
@@ -181,8 +181,8 @@ docker_load() {
       continue
     fi
     echo "agent-vm: copying $n"
-    # Every other ssh in this loop gets </dev/null: the loop reads $list from
-    # stdin and ssh would swallow the rest of it. Here the pipe is its stdin.
+    # Каждый другой ssh в этом цикле получает </dev/null: цикл читает $list из
+    # stdin, и ssh проглотил бы его остаток. Здесь его stdin -- этот конвейер.
     if "$eng" save "$n" | vm_ssh docker load >/dev/null \
       && vmid="$(vm_ssh docker image inspect --format '{{.Id}}' "$(printf '%q' "$n")" </dev/null)" \
       && vm_ssh "mkdir -p ~/.local/state/agent-vm && echo $(printf '%q' "$hid $vmid") >> ~/.local/state/agent-vm/docker-loaded" </dev/null; then
@@ -195,24 +195,24 @@ docker_load() {
   [ "$failed" = 0 ]
 }
 
-# The account the VM uses when nothing more specific is asked for. Empty
-# file / missing file = path rules of ~/.config/claude-accounts/rules.
+# Аккаунт, который VM использует, когда не запрошено ничего более конкретного.
+# Пустой файл / отсутствие файла = правила по пути из ~/.config/claude-accounts/rules.
 default_account() { if [ -s "$account_file" ]; then cat "$account_file"; fi; }
 
 cmd=${1:-}
 case "$cmd" in
   up)
-    # Only the VM unit: it Requires= agent-vm-ssh-key.service (agent-vm.nix), and
-    # polkit lets the user start just $unit -- starting the key unit by name
-    # would ask for a password (review 2026-11-02).
+    # Только юнит VM: у него Requires= agent-vm-ssh-key.service (agent-vm.nix), а
+    # polkit разрешает пользователю запускать только $unit -- запуск юнита
+    # ключа по имени запросил бы пароль (ревью 2026-11-02).
     systemctl start "$unit"
     write_gitconfig
     wait_ssh || die "ssh did not answer: the guest boots in ~10 s (journalctl -u $unit), so look at the host firewall: sudo iptables -S agentvm-in"
     echo "agent-vm is up. Open (use a separate browser profile, the content is untrusted):"
     urls
     echo "Claude in a project folder: cd <project> && agent-vm claude   (or: ai --vm)"
-    # agentVm.dockerImages: copied on every `up` (unchanged ones are skipped
-    # in a second). A failure is only a warning -- the VM itself is up.
+    # agentVm.dockerImages: копируются при каждом `up` (неизменённые
+    # пропускаются за секунду). Сбой -- лишь предупреждение, сама VM поднята.
     if [ -n "$docker_images" ]; then
       mapfile -t pats <<<"$docker_images"
       docker_load "${pats[@]}" || echo "agent-vm: not all of agentVm.dockerImages got into the VM (agent-vm docker-load to retry)" >&2
@@ -235,12 +235,12 @@ case "$cmd" in
       echo "agent-vm: $cwd is not mounted into the VM (agentVm.mounts) -- starting in the VM's home instead" >&2
       workdir="$AGENT_VM_HOME"
     fi
-    # Non-login ssh command: no /etc/profile, so the VM's shared environment
-    # (wrapper-first PATH, mise shims, npm-global, mise trust) is sourced
-    # here -- the same file login shells and kandev use (agent-vm.nix,
-    # /etc/agent-vm/env.sh).
+    # Не-login команда ssh: без /etc/profile, поэтому общее окружение VM
+    # (PATH с обёрткой впереди, shims mise, npm-global, доверие mise)
+    # подгружается здесь -- тем же файлом, что используют login-оболочки и
+    # kandev (agent-vm.nix, /etc/agent-vm/env.sh).
     env_part=""
-    # += : a plain = here once dropped an earlier part (review 2026-11-02).
+    # += : простое = здесь однажды теряло более раннюю часть (ревью 2026-11-02).
     [ -z "$account" ] || env_part+="CLAUDE_ACCOUNT=$(printf '%q' "$account") "
     def="$(default_account)"
     [ -z "$def" ] || env_part+="CLAUDE_ACCOUNT_DEFAULT=$(printf '%q' "$def") "
@@ -277,7 +277,7 @@ case "$cmd" in
     [ "$#" -gt 0 ] || die "forward PORT..."
     for p in "$@"; do
       case "$p" in *[!0-9]*) die "bad port: $p" ;; esac
-      # -f -N: background, no command. ExitOnForwardFailure: a busy port is an error.
+      # -f -N: в фоне, без команды. ExitOnForwardFailure: занятый порт -- ошибка.
       ssh -f -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$p:127.0.0.1:$p" "${ssh_opts[@]}" "$vm_user@$guest_ip"
       echo "http://127.0.0.1:$p -> VM:$p"
     done
@@ -307,20 +307,20 @@ case "$cmd" in
     urls
     ;;
   test)
-    # Fail fast if the proxy is not even listening: everything below goes
-    # through it, and without it each step waits for a timeout (a docker pull
-    # with an unreachable proxy hangs for minutes -- the first live run did).
+    # Упасть сразу, если прокси даже не слушает: всё ниже идёт через него, а
+    # без него каждый шаг ждёт таймаут (docker pull с недоступным прокси
+    # висит минутами -- первый живой запуск так и сделал).
     if ! systemctl is-active --quiet agent-vm-proxy.service || ! (exec 3<>"/dev/tcp/10.200.0.1/3128") 2>/dev/null; then
       die "the filtering proxy is not listening on 10.200.0.1:3128 -- journalctl -u agent-vm-proxy"
     fi
-    # Runs INSIDE the VM, so it tests the real path. "ok" = behaves as the
-    # policy says. The nip.io name resolves to a LAN address: it catches
-    # DNS rebinding, which a name-only filter would let through.
+    # Выполняется ВНУТРИ VM, поэтому проверяет настоящий путь. "ok" = ведёт
+    # себя так, как говорит политика. Имя nip.io разрешается в адрес LAN: оно
+    # ловит DNS rebinding, который пропустил бы фильтр только по имени.
     vm_ssh bash -s <<'EOF'
 fail=0
-# The proxy answers 502 for a rejected destination and curl exits 0 on any
-# HTTP reply, so "reachable" is judged by the code: 000 (no reply/refused
-# CONNECT) and 502 mean blocked.
+# Прокси отвечает 502 на отклонённый адрес назначения, а curl завершается с
+# кодом 0 на любой HTTP-ответ, поэтому «доступно» определяется по коду: 000
+# (нет ответа/отказ CONNECT) и 502 означают «заблокировано».
 code_of() { curl -s -m "$2" -o /dev/null -w '%{http_code}' "$1" 2>/dev/null || true; }
 expect_ok() { c=$(code_of "$1" 20); case "$c" in 000|502|"") echo "FAIL  unreachable (expected reachable, code ${c:-000}): $1"; fail=1;; *) echo "ok    reachable:  $1 ($c)";; esac; }
 expect_no() { c=$(code_of "$1" 8); case "$c" in 000|502|"") echo "ok    blocked:    $1";; *) echo "FAIL  reachable (expected blocked, code $c): $1"; fail=1;; esac; }
@@ -333,17 +333,17 @@ expect_no http://10.88.0.1
 expect_no http://169.254.169.254
 expect_no http://100.64.0.1
 expect_no http://10.200.0.1:22
-# Without the proxy the VM must have no way out at all:
+# Без прокси у VM не должно быть вообще никакого выхода:
 if env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY curl -sS -m 5 --noproxy '*' -o /dev/null https://1.1.1.1 2>/dev/null; then
   echo "FAIL  direct (proxy-less) connection to 1.1.1.1 worked"; fail=1
 else echo "ok    blocked:    direct connection to 1.1.1.1"; fi
-# Docker: pulls through the proxy; a container cannot reach the LAN either.
+# Docker: загрузки через прокси; контейнер тоже не достаёт до LAN.
 if timeout 180 docker run --rm alpine true >/dev/null 2>&1; then echo "ok    docker run alpine"; else echo "FAIL  docker run alpine"; fail=1; fi
 if timeout 60 docker run --rm alpine wget -T 5 -qO- http://172.22.1.1 >/dev/null 2>&1; then echo "FAIL  container reached the LAN"; fail=1; else echo "ok    blocked:    container -> LAN"; fi
-# Databases are up from boot (agentVm.services).
+# Базы данных подняты с самой загрузки (agentVm.services).
 if psql -Atc 'select 1' postgres >/dev/null 2>&1; then echo "ok    postgres answers"; else echo "FAIL  postgres"; fail=1; fi
 if [ "$(redis-cli ping 2>/dev/null)" = PONG ]; then echo "ok    redis answers"; else echo "FAIL  redis"; fail=1; fi
-# Identity and sessions: the git identity arrived, and Claude's shared tree is mounted.
+# Идентичность и сессии: идентичность git дошла, а общее дерево Claude смонтировано.
 if git config --get user.email >/dev/null; then echo "ok    git identity: $(git config --get user.email)"; else echo "FAIL  no git identity (agent-vm up writes it)"; fail=1; fi
 if [ -d "$HOME/.local/share/claude-accounts/shared/projects" ]; then echo "ok    claude sessions tree mounted"; else echo "FAIL  claude-accounts/shared/projects missing"; fail=1; fi
 exit $fail

@@ -1,19 +1,19 @@
-# Declarative desktop package list — system.plan.md §5.4-§5.10, §5.1.1,
-# §5.1.2. Placed here (system-level environment.systemPackages), NOT
-# under modules/home/ as system-plan.md §3's aspirational structure
-# eventually wants: home-manager isn't built in this repo yet (separate,
-# later task per explicit priority order, 2026-08-10). This is a
-# sequencing choice, not a permanent one — revisit once home-manager
-# exists.
+# Декларативный список десктопных пакетов — system.plan.md §5.4-§5.10, §5.1.1,
+# §5.1.2. Лежит здесь (системный environment.systemPackages), а НЕ в
+# modules/home/, как в итоге хочет идеальная структура из system-plan.md §3:
+# home-manager в этом репозитории ещё не собран (отдельная, более поздняя
+# задача по явному порядку приоритетов, 2026-08-10). Это выбор по
+# очерёдности, а не постоянное решение — пересмотреть, когда home-manager
+# появится.
 { config, lib, pkgs, ... }:
 {
-  # Off-switch for RubyMine only. download.jetbrains.com answers HTTP 451
-  # (geo/sanctions block) without the Throne proxy -- seen live during the
-  # mimir-vm-full rehearsal (README, "Полная репетиция десктопа"). The
-  # proxy only exists after the first boot (its VLESS config comes from
-  # Bitwarden), so the first `nixos-install` of the real host would fail
-  # on this one fetch. hosts/mimir sets it to false for the install and
-  # flips it back once Throne is configured; everything else stays on.
+  # Выключатель только для RubyMine. download.jetbrains.com отвечает HTTP 451
+  # (блокировка по гео/санкциям) без прокси Throne -- замечено вживую во
+  # время репетиции mimir-vm-full (README, "Полная репетиция десктопа").
+  # Прокси появляется только после первой загрузки (его конфиг VLESS берётся
+  # из Bitwarden), поэтому первый `nixos-install` настоящего хоста упал бы
+  # именно на этой загрузке. hosts/mimir ставит false на время установки и
+  # возвращает обратно, когда Throne настроен; всё остальное остаётся включённым.
   options.desktopApps.rubymine.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;
@@ -23,14 +23,14 @@
   config = {
     environment.systemPackages = with pkgs; lib.optionals config.desktopApps.rubymine.enable [
       # §5.4 IDE / редакторы
-      # jetbrains.ruby-mine, NOT jetbrains.rubymine (renamed upstream,
-      # hyphenated to match rust-rover's convention — the old name doesn't
-      # exist anymore, not even as an alias/throw). `nix search` looked
-      # empty for BOTH names because it doesn't honor
-      # nixpkgs.config.allowUnfree=true (only applies to a real pkgs
-      # instance, not bare `nix search`'s own hermetic eval) — don't take
-      # `nix search`'s silence on an unfree package as evidence it's gone;
-      # verify with `NIXPKGS_ALLOW_UNFREE=1 nix eval --impure` instead.
+      # jetbrains.ruby-mine, а НЕ jetbrains.rubymine (переименован в
+      # апстриме, через дефис по образцу rust-rover — старого имени больше
+      # нет, даже как алиаса/throw). `nix search` казался пустым для ОБОИХ
+      # имён, потому что он не учитывает nixpkgs.config.allowUnfree=true
+      # (оно действует только на настоящий экземпляр pkgs, а не на
+      # герметичный eval самого голого `nix search`) — не принимайте
+      # молчание `nix search` про unfree-пакет за доказательство, что его
+      # больше нет; проверяйте через `NIXPKGS_ALLOW_UNFREE=1 nix eval --impure`.
       jetbrains.ruby-mine
     ] ++ [
       vscode
@@ -40,23 +40,24 @@
       # hosts/mimir/configuration.nix).
       android-studio
 
-      # §5.5 AI coding agents — host-level packages for one-off interactive
-      # use (system-plan.md §5.5); the isolated path is the agent VM,
-      # modules/nixos/agent-vm.nix and docs/AGENT-VM.md.
-      # claude-code behind the account-switching wrapper: `claude` and
+      # §5.5 AI-агенты для кода — пакеты уровня хоста для разового
+      # интерактивного использования (system-plan.md §5.5); изолированный
+      # путь — VM агентов, modules/nixos/agent-vm.nix и docs/AGENT-VM.md.
+      # claude-code за обёрткой с переключением аккаунтов: `claude` и
       # `claude-use` (modules/nixos/packages/claude-accounts.nix, bin/claude-use).
-      # Replaces the bare claude-code on purpose -- every launcher must pick
-      # the account the same way.
+      # Намеренно заменяет голый claude-code -- каждый запускатель должен
+      # выбирать аккаунт одним и тем же способом.
       (callPackage ./packages/claude-accounts.nix { })
       opencode
-      # GitLab CLI for br.rnds.pro MRs/issues/pipelines (ai-public/local/
-      # gitlab.md); host is set by GITLAB_HOST in modules/home/glab.nix, the
-      # read-only PAT goes in with `glab auth login` (Bitwarden, README).
+      # CLI GitLab для MR/issues/pipelines на br.rnds.pro (ai-public/local/
+      # gitlab.md); хост задаётся GITLAB_HOST в modules/home/glab.nix, PAT
+      # только на чтение вводится через `glab auth login` (Bitwarden, README).
       glab
-      # Project-template tooling (llm-dev-template): OpenSpec CLI, and
-      # lefthook + gitleaks for its pre-commit hooks -- so human commits on
-      # the host pass the same guards as agent commits. (The sandbox has
-      # the same three tools in its own tool env, same store paths.)
+      # Инструменты проектного шаблона (llm-dev-template): OpenSpec CLI, а
+      # также lefthook + gitleaks для его pre-commit-хуков -- чтобы
+      # человеческие коммиты на хосте проходили те же проверки, что и коммиты
+      # агентов. (В песочнице те же три инструмента лежат в её собственном
+      # окружении инструментов, те же store-пути.)
       openspec
       lefthook
       gitleaks
@@ -92,9 +93,8 @@
       pavucontrol
       playerctl
 
-      # §5.9 Виртуализация — OVMF/spice-vdagent packages; libvirtd/
-      # virt-manager themselves are enabled as services/programs below, not
-      # packages here
+      # §5.9 Виртуализация — пакеты OVMF/spice-vdagent; сами libvirtd/
+      # virt-manager включены ниже как службы/программы, а не пакеты здесь
       OVMFFull
       spice-vdagent
 
@@ -103,8 +103,8 @@
       # system-plan.md §5.x.
       obsidian
       anki
-      # awatcher, NOT the plain `activitywatch` package -- проверено live:
-      # activitywatch's own aw-watcher-window исторически X11-only, а под
+      # awatcher, а НЕ обычный пакет `activitywatch` -- проверено live:
+      # aw-watcher-window у activitywatch исторически только для X11, а под
       # Wayland/Hyprland требует отдельный aw-watcher-window-wayland,
       # который сами авторы ActivityWatch называют слабо поддерживаемым
       # (github.com/ActivityWatch/aw-watcher-window-wayland). awatcher
@@ -129,13 +129,13 @@
       # Отправка файлов наружу порт не требует.
       localsend
 
-      # File manager (Win+E, asked for 2026-10-06; there was none at all,
-      # and folders opened in VS Code). Nautilus: GTK4/libadwaita, follows
-      # DMS's GTK theme, and DMS's own default Hyprland config already ships
-      # a window rule for it (floating org.gnome.Nautilus, DMS
-      # core/internal/config/embedded/hyprland.lua) -- the pairing its
-      # authors use. Swapping it is: another package here, the command in
-      # the Win+E bind (modules/home/hyprland.nix), the desktop id below.
+      # Файловый менеджер (Win+E, запрошено 2026-10-06; до этого его не было
+      # вовсе, а папки открывались в VS Code). Nautilus: GTK4/libadwaita,
+      # следует GTK-теме DMS, а в собственный конфиг Hyprland по умолчанию у
+      # DMS уже входит правило окна для него (плавающий org.gnome.Nautilus,
+      # DMS core/internal/config/embedded/hyprland.lua) -- связка, которой
+      # пользуются его авторы. Заменить его: другой пакет здесь, команда в
+      # бинде Win+E (modules/home/hyprland.nix), desktop id ниже.
       nautilus
 
       # Офисные документы (docx/xlsx/pptx/odt и т.п.) -- запрошено live
@@ -164,21 +164,21 @@
       file-roller
     ];
 
-    # §5.1.2 Телефон ↔ ПК (решено 2026-08-10) — module auto-provides
-    # kdePackages.kdeconnect-kde and opens the needed firewall ports
-    # (TCP/UDP 1714-1764) itself -- to every address; with
-    # remoteAccess.lanOnly, remote-access.nix narrows them to the LAN; simpler than doing it by hand in
-    # networking.firewall.
+    # §5.1.2 Телефон ↔ ПК (решено 2026-08-10) — модуль сам ставит
+    # kdePackages.kdeconnect-kde и открывает нужные порты firewall
+    # (TCP/UDP 1714-1764) -- для всех адресов; при
+    # remoteAccess.lanOnly remote-access.nix сужает их до LAN; проще, чем
+    # делать это вручную в networking.firewall.
     programs.kdeconnect.enable = true;
 
-    # §5.8 Прокси-клиент — Throne (nekoray's successor). NOT a custom
-    # AppImage/binary derivation as system-plan.md originally described:
-    # verified (2026-08-10) it's now a plain nixpkgs package built from
-    # source, with its own NixOS module that already solves the hard parts
-    # (wraps the sing-box-backed core with the right capabilities via
-    # setcap, auto-configures polkit for TUN-mode DNS so it doesn't need
-    # repeated password prompts). tunMode.enable avoids needing full
-    # setuid-root.
+    # §5.8 Прокси-клиент — Throne (преемник nekoray). НЕ собственная
+    # деривация AppImage/бинарника, как первоначально описывал
+    # system-plan.md: проверено (2026-08-10), что теперь это обычный пакет
+    # nixpkgs, собираемый из исходников, со своим модулем NixOS, который
+    # уже решает трудные части (оборачивает ядро на sing-box нужными
+    # capabilities через setcap, автоматически настраивает polkit для DNS в
+    # режиме TUN, чтобы не требовались повторные запросы пароля).
+    # tunMode.enable избавляет от необходимости в полноценном setuid-root.
     programs.throne = {
       enable = true;
       tunMode.enable = true;
@@ -187,17 +187,18 @@
     # §5.9 Виртуализация
     virtualisation.libvirtd.enable = true;
     programs.virt-manager.enable = true;
-    # No libvirtd group membership here: users are host-specific, so
-    # hosts/mimir/configuration.nix adds its user to "libvirtd".
+    # Членства в группе libvirtd здесь нет: пользователи зависят от хоста,
+    # поэтому hosts/mimir/configuration.nix сам добавляет своего
+    # пользователя в "libvirtd".
 
-    # What makes Nautilus a real file manager: GVfs (trash, USB/MTP mounts,
-    # network shares -- without it those parts of the UI are dead), and the
-    # default handler for folders. The default is system-wide
-    # (/etc/xdg/mimeapps.list), not home-manager's xdg.mimeApps: that would
-    # own ~/.config/mimeapps.list as a read-only link and refuse to replace
-    # a file apps already wrote there. A user-level file still wins if it
-    # exists. Before this, `xdg-mime query default inode/directory` said
-    # code.desktop.
+    # Что делает Nautilus настоящим файловым менеджером: GVfs (корзина,
+    # монтирование USB/MTP, сетевые ресурсы -- без него эти части
+    # интерфейса мертвы) и обработчик папок по умолчанию. Умолчание задано на
+    # уровне всей системы (/etc/xdg/mimeapps.list), а не через xdg.mimeApps
+    # home-manager: тот владел бы ~/.config/mimeapps.list как ссылкой только
+    # для чтения и отказался бы заменять файл, который приложения уже там
+    # записали. Пользовательский файл всё равно приоритетнее, если он есть.
+    # До этого `xdg-mime query default inode/directory` отвечал code.desktop.
     services.gvfs.enable = true;
 
     # Шрифты для документов (LibreOffice не показывал текст docx, 2026-10-26).
