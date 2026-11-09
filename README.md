@@ -7,6 +7,7 @@ Boot, рабочий стол Hyprland + DankMaterialShell, home-manager, и mic
 | Документ | О чём |
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | установка — в виртуалку и на машину, что сделать после |
+| [docs/ONBOARDING.md](docs/ONBOARDING.md) | погружение с нуля: Nix за 10 минут, карта репозитория, порядок чтения, упражнения |
 | [docs/NIX-HOWTO.md](docs/NIX-HOWTO.md) | базовое в Nix: добавить пакет/модуль/машину, обновить, откатить |
 | [docs/DAILY-WORKFLOW.md](docs/DAILY-WORKFLOW.md) | как пользоваться день в день: редактор, файловый менеджер, горячие клавиши, растущий FAQ |
 | [docs/AI-AGENTS.md](docs/AI-AGENTS.md) | работа с AI-агентами — прямо на машине и в VM |
