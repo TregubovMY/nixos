@@ -45,7 +45,12 @@ let
   # ./configure самого Ruby линкуется с readline/libyaml(Psych)/
   # libffi(fiddle)/gdbm/ncurses и нуждается в их заголовках при компиляции.
   # У libxcrypt нет отдельного вывода "dev" (заголовки уже идут в "out").
-  rubyBuildLibs = with pkgs; [ zlib readline libyaml libffi gdbm ncurses ];
+  # libpq -- для гема pg (`bundle install` падал на extconf: "pg_config not
+  # found", "libpq-fe.h: No such file"; воспроизведено 2026-11-09 на
+  # Rails-проекте). Системный `postgresql` (modules/nixos/base.nix) даёт
+  # только клиент psql, без заголовков и pg_config. pg ищет libpq через
+  # pkg-config (libpq.pc из вывода "dev"), его подхватывает PKG_CONFIG_PATH ниже.
+  rubyBuildLibs = with pkgs; [ zlib readline libyaml libffi gdbm ncurses libpq ];
 in
 {
   # Gems ставятся в mise Ruby как обычно (один общий каталог на версию
@@ -179,22 +184,25 @@ in
     LIBRARY_PATH = lib.concatMapStringsSep ":" (p: "${lib.getLib p}/lib") rubyBuildLibs;
     PKG_CONFIG_PATH = lib.concatMapStringsSep ":" (p: "${p.dev}/lib/pkgconfig") rubyBuildLibs;
     MISE_ALL_COMPILE = "false";
-    # Ruby -- исключение из строки выше (2026-11-06): mise 2026.10.x скачивает
-    # ПРЕДКОМПИЛИРОВАННЫЙ Ruby, если не задано ruby.compile=true, а при
-    # all_compile=false происходит именно это (`mise settings get
-    # ruby.compile` -> не задано). RbConfig этого бинаря жёстко прошивает
-    # MAKEDIRS=/bin/mkdir и INSTALL=/usr/bin/install -- пути, которых нет
-    # на NixOS -- поэтому каждый `gem install` гема с нативным расширением
-    # нормально компилировался и затем падал на шаге установки ("/bin/sh:
-    # /bin/mkdir: No such file or directory", make Error 127; воспроизведено
-    # с bigdecimal 3.3.1 через `bundle install`). Локальная компиляция Ruby
-    # заставляет ./configure записать настоящие пути инструментов. Нужны
-    # rubyBuildToolchain/rubyBuildLibs выше (поэтому они и существуют).
-    # Отвергнутые альтернативы: services.envfs (глобальные /bin,/usr/bin;
-    # более тяжёлое изменение на уровне всей системы) и переопределения
-    # MAKEFLAGS по проектам (работает, но это обход на уровне проекта).
-    # Уже установленные предкомпилированные Ruby нужно переустановить один раз:
+    # Ruby: предкомпилированный (2026-11-09; до этого с 2026-11-06 был
+    # MISE_RUBY_COMPILE=true -- локальная компиляция). Причина смены:
+    # локально собранный nix-gcc Ruby использует glibc из store, поэтому
+    # nix-ld и NIX_LD_LIBRARY_PATH он игнорирует, и гемы, грузящие библиотеки
+    # через FFI/dlopen по имени (ruby-vips -> libvips.so.42), падали при
+    # запуске; чинить это пришлось бы глобальным LD_LIBRARY_PATH (не
+    # рекомендуется upstream nix-ld) либо окружением на каждый проект.
+    # Предкомпилированный Ruby идёт через nix-ld, и общесистемный
+    # programs.nix-ld.libraries (modules/nixos/nix-ld.nix) закрывает такие
+    # библиотеки одной строкой. Цена: RbConfig такого Ruby прошивает
+    # /bin/mkdir и /usr/bin/install, которых на NixOS нет, -- их даёт
+    # systemd.tmpfiles в modules/nixos/nix-ld.nix. Без этих симлинков
+    # нативные гемы собираются и падают на `make install` (Error 127).
+    # Проверено 2026-11-09 на ruby 3.4.5 (stackprof, pg, ruby-vips); старые
+    # версии (2.5.1, 3.3.x) на предкомпилированный путь НЕ проверялись -- если
+    # для версии нет бинаря, mise может не собрать её сам: тогда на время
+    # поставить MISE_RUBY_COMPILE=true в окружении для этой установки.
+    # Уже установленные Ruby, собранные локально, нужно переустановить:
     #   mise uninstall ruby@X && mise install ruby@X
-    MISE_RUBY_COMPILE = "true";
+    MISE_RUBY_COMPILE = "false";
   };
 }
