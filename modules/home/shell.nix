@@ -117,6 +117,12 @@
       };
       init.defaultBranch = "main";
       pull.rebase = true;
+      # Ходить на корпоративный GitLab по SSH, даже если remote/зависимость
+      # (go mod, bundler, npm git-deps) записан как https://. `git config
+      # --global` здесь не работает: ~/.config/git/config -- симлинк в
+      # nix store (home-manager), файловая система read-only. Значение
+      # хранится декларативно тут.
+      url."git@br.rnds.pro:".insteadOf = "https://br.rnds.pro/";
       # Глобальная/умолчательная идентичность -- GitHub и всё остальное, что
       # не покрыто блоком includeIf ниже. Раньше намеренно не задавалась
       # (настоящая личная идентичность, та же граница, что и у ключей
