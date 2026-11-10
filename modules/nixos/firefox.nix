@@ -21,6 +21,14 @@
       DisablePocket = true;
       DisableFeedbackCommands = true;
       DisableFirefoxAccounts = false; # sync не трогаем
+      # DoH уходил бы напрямую к Cloudflare/NextDNS мимо прокси и его DNS.
+      DNSOverHTTPS = { Enabled = false; Locked = true; };
+      # Заблокированные (locked) prefs: WebRTC не должен выдавать реальный
+      # адрес, даже если кто-то поправит about:config.
+      Preferences = {
+        "media.peerconnection.ice.default_address_only" = { Value = true; Status = "locked"; };
+        "media.peerconnection.ice.no_host" = { Value = true; Status = "locked"; };
+      };
       OverrideFirstRunPage = "";
       OverridePostUpdatePage = "";
       FirefoxHome = {
@@ -38,6 +46,16 @@
 
     preferencesStatus = "default";
     preferences = {
+      # --- прокси: утечки и правдоподобность (запрошено 2026-11-10) ---
+      # Видно ли реальный IP через WebRTC при system-proxy: системный прокси не
+      # проксирует UDP, ICE-кандидаты выдали бы российский адрес. Две
+      # настройки ниже -- в блоке lockPref (ниже), чтобы не сбросились.
+      # DNS через SOCKS-прокси, а не локально (иначе резолв идёт напрямую).
+      "network.proxy.socks_remote_dns" = true;
+      # Язык под страну exit; TZ ставит обёртка (modules/nixos/exit-identity.nix).
+      # Подменять User-Agent / включать resistFingerprinting НЕ нужно: ОС и
+      # TCP-отпечаток настоящие, подмена как раз создала бы расхождение.
+      "intl.accept_languages" = "en-US, en";
       # --- телеметрия / сбор данных (K3V1991) ---
       "browser.newtabpage.activity-stream.feeds.telemetry" = false;
       "browser.newtabpage.activity-stream.telemetry" = false;

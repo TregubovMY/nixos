@@ -26,6 +26,7 @@ in
     ../modules/nixos/desktop-apps.nix
     ../modules/nixos/claude-managed.nix
     ../modules/nixos/firefox.nix
+    ../modules/nixos/exit-identity.nix # TZ exit-ноды для Firefox/Chrome (правдоподобность прокси)
     ../modules/nixos/hyprland.nix
     ../modules/nixos/greetd.nix
     ../modules/nixos/nix-settings.nix

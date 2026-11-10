@@ -794,6 +794,12 @@ in
           authorizedKeysFiles = [ "/mnt/host-share/authorized_keys" ];
         };
 
+        # Таймзона exit-ноды прокси (modules/nixos/exit-identity.nix): трафик VM
+        # выходит через тот же Throne, и браузер агента (Playwright) не должен
+        # показывать московское время при финском IP. Меняется вся VM -- она
+        # одноразовая и отдельных "московских" программ в ней нет.
+        time.timeZone = config.exitIdentity.timezone;
+
         # Обычным бинарникам Linux (среды выполнения mise, пакеты npm с
         # готовыми бинарниками) на NixOS нужен динамический загрузчик: та же
         # причина, что у modules/nixos/nix-ld.nix на хосте.

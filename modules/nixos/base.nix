@@ -24,6 +24,36 @@
   # рабочий VPN»).
   networking.networkmanager.plugins = [ pkgs.networkmanager-openvpn ];
 
+  # DNS 172.22.1.1 нужен только для rnds.pro. Раньше он вставлялся первым
+  # глобально (networkmanager.insertNameservers) -- тогда ВСЕ запросы шли на
+  # корпоративный сервер напрямую, мимо туннеля Throne (утечка DNS, 2026-11-10).
+  # Теперь dispatcher ниже при подъёме ЛЮБОГО VPN NetworkManager (по типу, не по имени профиля) вешает сервер на
+  # его линк как routing-домены (~rnds.pro, ~local): systemd-resolved шлёт на
+  # него только эти имена, всё остальное идёт обычным путём (через Throne).
+  # Dispatcher, а не `nmcli con mod`: профиль .ovpn импортируется руками и
+  # живёт вне Nix, а скрипт переживает его переимпорт. Скрипт срабатывает
+  # после того, как NM сам прописал DNS линка, и перезаписывает его.
+  # `~local` -- по просьбе пользователя (внутренние *.local); при этом
+  # mDNS-имена *.local, пока VPN поднят, резолвятся через этот сервер.
+  #
+  # IPv6 выключен: туннель Throne только IPv4, а IPv6 пошёл бы мимо него и
+  # выдал бы реальный адрес.
+  networking.enableIPv6 = false;
+
+  networking.networkmanager.dispatcherScripts = [{
+    type = "basic";
+    source = pkgs.writeShellScript "work-vpn-dns" ''
+      # Событие vpn-up приходит только от VPN-плагинов NM (для OpenVPN из
+      # nmcli import и для любых других), поэтому имя профиля не важно.
+      # Throne TUN сюда не попадает: его интерфейс NM не ведёт.
+      # VPN_IP_IFACE -- сам туннельный интерфейс (tun0); DEVICE_IFACE при
+      # vpn-up это нижележащее устройство (Ethernet/Wi-Fi), а DNS нужен на tun.
+      [ "$2" = "vpn-up" ] && [ -n "$VPN_IP_IFACE" ] || exit 0
+      ${pkgs.systemd}/bin/resolvectl dns "$VPN_IP_IFACE" 172.22.1.1
+      ${pkgs.systemd}/bin/resolvectl domain "$VPN_IP_IFACE" '~rnds.pro' '~local'
+    '';
+  }];
+
   # nixos-facter (hosts/mimir, hardware.facter.reportPath) включает dhcpcd
   # для каждого найденного интерфейса через networking.interfaces.<n>.useDHCP
   # (nixpkgs nixos/modules/hardware/facter/networking/default.nix). Когда

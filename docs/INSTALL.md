@@ -117,6 +117,7 @@ lanzaboote (подписан загрузчик-«заглушка», ядро �
    поднят, и соберёт пакет через него — см. `NIX-HOWTO.md`, «Собрать
    пакет, который блокируют без прокси»).
 6. **Рабочий VPN**: `nmcli connection import type openvpn file work.ovpn`.
+   DNS `172.22.1.1` для `rnds.pro` и `local` привязывается к поднятому VPN автоматически (dispatcher в `base.nix` ловит `vpn-up`, имя профиля не важно), руками ничего не нужно.
 7. **Календарь**: `dcal account add google`.
 8. **VM агентов и аккаунты Claude**: `agentVm.mounts` в конфиге хоста, аккаунты
    (`claude-use --add`, вход в каждый) — docs/AGENT-VM.md.
