@@ -227,9 +227,39 @@ Claude Code и opencode (`opencode-ai`) ставит сервис `agent-npm-ins
 ### opencode в VM
 
 `aiov` / `agent-vm opencode`. Конфиг — `/etc/opencode/opencode.json` в госте
-(`OPENCODE_CONFIG`) — копия `modules/home/opencode/opencode.json` на момент
+(глобальный `~/.config/opencode/opencode.json` — симлинк на него) — копия `modules/home/opencode/opencode.json` на момент
 сборки (на хосте `~/.config/opencode/opencode.json` ссылается прямо на этот файл).
-Правка доходит до VM после `switch` и `agent-vm down && up`. Токен шлюза — из
+Правка доходит до VM после `switch` и `agent-vm down && up`.
+
+**kandev и opencode из PATH (один раз).** kandev по умолчанию запускает свою
+изолированную копию opencode и не видит конфиг шлюза (в выборе моделей только
+стандартные). Переключить его на наш opencode v2 (`~/.npm-global/bin/opencode`)
+— поле `source` в базе kandev, после `switch` и `agent-vm down && up`
+(чтобы в VM уже стоял v2), когда в kandev нет работающих задач:
+
+```bash
+agent-vm shell
+sudo systemctl stop kandev
+cp -a ~/.kandev/data ~/.kandev/data.bak-$(date +%F)       # откат — вернуть каталог
+sqlite3 ~/.kandev/data/kandev.db "update settings set value = json_remove(json_set(value, '\$.source', 'native', '\$.revision', json_extract(value,'\$.revision')+1), '\$.selected_version') where key='managed_runtime.opencode.selection';"
+sudo systemctl start kandev
+```
+
+`selected_version` нужно именно удалить: с `source: native` и этим полем kandev
+не стартует (`invalid OpenCode runtime selection: native runtimes cannot have a
+managed version override`, проверка в `managedruntime/opencode_selection.go`) —
+так и вышло 2026-11-13 с первой версией этой команды. Если kandev всё же не
+поднялся — `journalctl -u kandev`, откат: остановить, вернуть
+`~/.kandev/data` из `data.bak-*`, запустить.
+
+Плагин моделей (`opencode-plugin-litellm`) в VM ставит `agent-npm-install`
+заранее и прогревает его кэш (`~/.cache/opencode-litellm`). Если в kandev
+«failed to refresh opencode model» — проверить, что
+`~/.npm-global/lib/node_modules/opencode-plugin-litellm` есть, и запустить
+`opencode models` один раз руками (пишет кэш), затем обновить модели в kandev.
+
+Проверка на хосте: `curl -s localhost:38429/api/v1/agents/available | jq '.agents[] | select(.name=="opencode-acp") | .model_config.available_models | length'`
+— должно стать больше 12 (модели `litellm/*`). Токен шлюза — из
 `~/.config/agent-secrets` (смонтирован только на чтение).
 
 ## Диск home в VM

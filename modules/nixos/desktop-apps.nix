@@ -48,7 +48,17 @@
       # Намеренно заменяет голый claude-code -- каждый запускатель должен
       # получать одни и те же настройки.
       (callPackage ./packages/claude-code.nix { })
-      opencode
+      # opencode -- из npm (~/.npm-global, ставит modules/home/mise.nix,
+      # opencodeNpm), не из nixpkgs: так же, как Claude Code, и сразу v2
+      # (@opencode/cli). Здесь только команда-обёртка в системном PATH.
+      (writeShellScriptBin "opencode" ''
+        oc="''${NPM_CONFIG_PREFIX:-$HOME/.npm-global}/bin/opencode"
+        if [ ! -x "$oc" ]; then
+          echo "opencode: нет $oc -- поставьте: npm install -g --prefix ~/.npm-global @opencode/cli" >&2
+          exit 127
+        fi
+        exec "$oc" "$@"
+      '')
       # CLI GitLab для MR/issues/pipelines на br.rnds.pro (ai-public/local/
       # gitlab.md); хост задаётся GITLAB_HOST в modules/home/glab.nix, PAT
       # только на чтение вводится через `glab auth login` (Bitwarden, README).

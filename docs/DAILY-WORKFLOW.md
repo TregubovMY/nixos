@@ -97,6 +97,34 @@ claude (или `/logout`, затем `/login`). Переключатель не�
 
 ## opencode (корпоративный GLM)
 
+opencode — версия 2 (`@opencode/cli`) из npm в `~/.npm-global`, как Claude
+Code, не из nixpkgs (ставит `opencodeNpm` в `modules/home/mise.nix`, дальше
+обновляется сам; команда `opencode` — обёртка в `desktop-apps.nix`). В VM то же
+самое (`agent-npm-install`), конфиг — глобальный `~/.config/opencode/opencode.json`.
+
+**Модели шлюза** opencode берёт сам: плагин `opencode-plugin-litellm` читает
+`/v1/models` (ручного списка в конфиге нет). Новая модель на шлюзе появляется
+в `/models` без правок конфига. Список плагин держит в кэше
+(`~/.cache/opencode-litellm`) и обновляет в фоне — новая модель видна со
+следующего запуска.
+
+Плагин стоит в `~/.npm-global` (ставит `opencodeNpm`), в `opencode.json` — путь
+к нему, а не `пакет@latest`. Иначе opencode v2 ставит его сам при запуске
+(~485 МБ, 20–40 с), а до конца установки на всё отвечает `Location plugins did
+not finish activating`. В kandev это выглядело как «failed to refresh opencode
+model». Пробовали и `opencode-models-discovery` (написан под v2): в
+`opencode models`/ACP его модели не попадают — он опрашивает шлюз уже после
+ответа, а kandev берёт список из первого ответа ACP.
+
+**В kandev у профиля OpenCode в списке только стандартные модели.** kandev
+держит свою копию opencode («managed runtime», `@opencode/cli`) и запускает её
+изолированно — наш конфиг со шлюзом и плагином туда не попадает (проверено
+2026-11-13: сам opencode в VM и с пустым окружением видит все модели шлюза).
+Лечится переключением kandev на opencode из PATH (наш `~/.npm-global`,
+источник «native»). Кнопки для этого в kandev 0.98 нет: выбор хранится в его
+базе (`managed_runtime.opencode.selection`, поле `source`) и делается только
+при самом первом запуске. Как переключить — `docs/AGENT-VM.md`, «opencode в VM».
+
 `aio` — opencode на хосте, `aiov` — в VM (`ai --opencode [--vm]`,
 `agent-vm opencode`). Модель — `glm-5.2` через корпоративный шлюз LiteLLM,
 токен — файл `~/.config/agent-secrets/litellm-token` (README, «Секреты»).

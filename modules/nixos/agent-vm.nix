@@ -574,9 +574,17 @@ in
           npmPrefix = "${home}/.npm-global";
           # Агенты, которые ставятся и обновляются из npm (agent-npm-install
           # ниже): имя бинаря -> пакет.
+          # Ключ -- имя ПАКЕТА (проверка «уже стоит» -- по каталогу пакета,
+          # а не по бинарю: у opencode v1 и v2 один бинарь `opencode`).
           npmAgents = {
             claude = "@anthropic-ai/claude-code";
-            opencode = "opencode-ai";
+            # v2 (@opencode/cli), не v1 (opencode-ai) -- 2026-11-13, как на хосте
+            # (modules/home/mise.nix, opencodeNpm).
+            opencode = "@opencode/cli";
+            # Плагин моделей шлюза для opencode.json -- заранее, а не установкой
+            # самого opencode при первом запуске (почему -- modules/home/mise.nix,
+            # opencodeNpm). Ключ здесь не бинарь, но и бинаря у плагина нет.
+            opencode-plugin-litellm = "opencode-plugin-litellm";
           };
           # dsh web отказывается от не-loopback --host ("would expose remote code
           # execution to the network"), поэтому слушает 127.0.0.1:3081, а socat
@@ -638,7 +646,24 @@ in
             [ "settings.json" "CLAUDE.md" ];
         };
 
+        # Конфиг opencode (корпоративный шлюз LiteLLM, модели): копия
+        # modules/home/opencode/opencode.json хоста на момент сборки, а в
+        # домашнем каталоге VM -- ГЛОБАЛЬНЫЙ конфиг ~/.config/opencode/
+        # opencode.json, симлинк на /etc. Не через OPENCODE_CONFIG (так было
+        # до 2026-11-13): kandev сам задаёт opencode свою OPENCODE_CONFIG (временный
+        # файл с MCP; kdlbs/kandev mcpconfig/passthrough.go) и тем перекрывал
+        # наш -- в kandev были видны только модели opencode по умолчанию.
+        # Свою переменную opencode сливает ПОВЕРХ глобального конфига, так что
+        # глобальный переживает и kandev, и обычный запуск. Токен --
+        # {file:~/.config/agent-secrets/...}, папка смонтирована только на чтение.
         environment.etc."opencode/opencode.json".source = ../home/opencode/opencode.json;
+        systemd.tmpfiles.rules = [
+          # `-` вместо режима: не трогать права существующих каталогов (тот же
+          # урок, что у mountParents на хосте).
+          "d ${home}/.config - ${cfg.user} users -"
+          "d ${home}/.config/opencode - ${cfg.user} users -"
+          "L+ ${home}/.config/opencode/opencode.json - - - - /etc/opencode/opencode.json"
+        ];
 
         environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
           allowManagedPermissionRulesOnly = true;
@@ -840,13 +865,6 @@ in
           CHROME_PATH = "${pkgs.chromium}/bin/chromium";
           PUPPETEER_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
           PUPPETEER_SKIP_DOWNLOAD = "1";
-          # Конфиг opencode (корпоративный шлюз LiteLLM): тот же attrset, что
-          # у хоста (modules/home/opencode/opencode.json, копия на момент сборки). ~/.config/opencode хоста
-          # в VM не смонтирован (домашний каталог VM -- свой диск), поэтому
-          # файл в /etc + OPENCODE_CONFIG (документированная переменная
-          # opencode для пути к конфигу). Токен -- {file:~/.config/agent-
-          # secrets/...}, та же папка смонтирована в VM только для чтения.
-          OPENCODE_CONFIG = "/etc/opencode/opencode.json";
         } // lib.optionalAttrs cfg.services {
           # Те же клиентские переменные, что задавала бывшая agent-sandbox (agent-services.nix в ветке `agent-sandbox`).
           PGHOST = "127.0.0.1";
@@ -910,7 +928,6 @@ in
           export CPATH=/run/current-system/sw/include
           export LIBRARY_PATH=/run/current-system/sw/lib
           export PKG_CONFIG_PATH=/run/current-system/sw/lib/pkgconfig:/run/current-system/sw/share/pkgconfig
-          export OPENCODE_CONFIG=/etc/opencode/opencode.json
           export GIT_SSH_COMMAND='echo "git over ssh is not available in the agent VM: fetch/pull/push are done on the host" >&2; false'
         '';
         environment.extraOutputsToInstall = [ "dev" ];
@@ -1193,10 +1210,12 @@ in
         #   предпочитает $NPM_CONFIG_PREFIX/bin/claude; без этой установки VM
         #   оставалась на неизменяемом пакете Nix (2.1.300 против 2.1.316 на
         #   хосте, 2026-11-02).
-        # - opencode (opencode-ai, 2026-11-13): в VM его не было вовсе. Пакет
-        #   npm тянет готовый бинарник под linux-x64 (optionalDependencies),
-        #   запускается через nix-ld; проверено вживую (1.19.5, запрос к
-        #   glm-5.2 через прокси прошёл). Конфиг -- /etc/opencode (ниже).
+        # - opencode (2026-11-13): в VM его не было вовсе. Сначала v1
+        #   (opencode-ai 1.19.5, проверено: запрос к glm-5.2 через прокси
+        #   прошёл), в тот же день -- v2 (@opencode/cli; v1 удаляется, иначе
+        #   оба пакета делят бинарь `opencode`). Готовый бинарник под
+        #   linux-x64, запускается через nix-ld. Конфиг -- ~/.config/opencode
+        #   (ниже, у environment.etc).
         # dsh здесь НЕ перечислен: его версия закреплена (dsh-install).
         # Установка -- при каждой загрузке только недостающего (повтор каждые
         # 30 с, пока прокси недоступен); обновление -- таймер раз в сутки,
@@ -1215,10 +1234,28 @@ in
             Restart = "on-failure";
             RestartSec = 30;
             ExecStart = pkgs.writeShellScript "agent-npm-install" (lib.concatStrings (lib.mapAttrsToList
-              (bin: pkg: ''
-                [ -x "${npmPrefix}/bin/${bin}" ] || npm install -g ${pkg}
+              (_: pkg: ''
+                [ -d "${npmPrefix}/lib/node_modules/${pkg}" ] || npm install -g ${pkg}
               '')
-              npmAgents));
+              npmAgents)
+              # Переход opencode v1 -> v2 на уже работающей VM (2026-11-13).
+              + ''
+                if [ -d "${npmPrefix}/lib/node_modules/opencode-ai" ]; then
+                  npm rm -g opencode-ai
+                  npm install -g --force @opencode/cli
+                fi
+              ''
+              # Прогрев кэша моделей плагина (~/.cache/opencode-litellm). Плагин
+              # отдаёт список из кэша сразу, а шлюз опрашивает в фоне; без кэша
+              # первый запуск (проба kandev -- ACP session/new) видит только
+              # модели opencode по умолчанию. Холодный `opencode models` кэш
+              # записывает (проверено 2026-11-13). Неудача не фатальна: кэш
+              # появится и после первой настоящей сессии.
+              + ''
+                if ! ls ${home}/.cache/opencode-litellm/models-*.json >/dev/null 2>&1; then
+                  timeout 120 ${npmPrefix}/bin/opencode models --standalone >/dev/null 2>&1 || true
+                fi
+              '');
           };
         };
         systemd.services.agent-npm-update = {

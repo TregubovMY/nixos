@@ -27,8 +27,16 @@
 # месте ссылка будет битой. Тот же файл берёт agent-vm (agent-vm.nix,
 # /etc/opencode), но в VM -- копией на момент сборки: там правка доходит
 # после switch и `agent-vm down && up`.
-# Модели: что разрешено ключу -- `GET /v1/models` шлюза (ai-public/local/
-# litellm.md); добавлять в provider.litellm.models.
+# Модели не перечисляются руками (2026-11-13): плагин opencode-plugin-litellm
+# (https://github.com/yuseferi/opencode-litellm, npm; ставится заранее в
+# ~/.npm-global -- mise.nix opencodeNpm / agent-vm.nix npmAgents, в
+# opencode.json -- путь file:///home/max/... к нему, а не "пакет@latest":
+# самоустановка в v2 занимает 20-40 с и рвётся короткими запусками) берёт их
+# из `/v1/models` шлюза и
+# через `/v1/model/info` отбрасывает не-чат модели (whisper). Заголовок
+# x-litellm-api-key из provider.litellm.options.headers плагин использует и
+# для своих запросов -- проверено: 25 моделей, glm-5.2 отвечает. Раньше здесь
+# был ручной список (25 штук), который пришлось бы вести самим.
 { config, ... }:
 {
   xdg.configFile."opencode/opencode.json".source =

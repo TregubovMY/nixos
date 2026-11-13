@@ -171,6 +171,36 @@ in
     fi
   '';
 
+  # opencode -- так же из npm, а не из nixpkgs (2026-11-13, просьба: «как
+  # claude, не из никса», версия 2). v2 -- это пакет @opencode/cli (бинари
+  # `opencode` и `opencode2`), v1 -- opencode-ai; kandev знает оба
+  # (managedruntime, OpenCodeV1Package/V2Package). Обновляется сам (как
+  # Claude), здесь только первая установка. Проверено: 2.3.0 читает наш
+  # ~/.config/opencode/opencode.json (провайдер litellm), glm-5.2 отвечает.
+  # Запуск -- через обёртку `opencode` в desktop-apps.nix: ~/.npm-global/bin
+  # нарочно не в PATH (там и голый claude мимо своей обёртки).
+  home.activation.opencodeNpm = lib.hm.dag.entryAfter [ "claudeCodeNpm" ] ''
+    if [ ! -x "$HOME/.npm-global/lib/node_modules/@opencode/cli/bin/opencode.exe" ]; then
+      run ${pkgs.mise}/bin/mise exec node@lts -- \
+        npm install -g --prefix "$HOME/.npm-global" @opencode/cli \
+        || echo "opencodeNpm: npm install failed (opencode не будет запускаться)" >&2
+    fi
+    # Плагин opencode-plugin-litellm (модели шлюза) -- тоже заранее из npm, а
+    # не "пакет@latest" в opencode.json (2026-11-13). Иначе opencode v2 ставит
+    # его сам при первом запуске: ~485 МБ зависимостей (@opencode/plugin тянет
+    # почти весь opencode), 20-40 с, а пока ставится, любой запрос получает
+    # "Location plugins did not finish activating". Короткие запуски
+    # (`opencode models`, проба kandev) обрываются раньше, и установка
+    # начинается заново -- в agent-vm она так ни разу и не завершилась
+    # ("failed to refresh opencode model" в kandev). opencode.json ссылается на
+    # каталог пакета через file:///home/max/... (`~` там не раскрывается).
+    if [ ! -d "$HOME/.npm-global/lib/node_modules/opencode-plugin-litellm" ]; then
+      run ${pkgs.mise}/bin/mise exec node@lts -- \
+        npm install -g --prefix "$HOME/.npm-global" opencode-plugin-litellm \
+        || echo "opencodeNpm: plugin install failed (opencode не увидит модели шлюза)" >&2
+    fi
+  '';
+
   # Добавление библиотек выше в home.packages лишь делает симлинки на их
   # заголовки/.so/.pc в каталоге профиля пользователя -- это НЕ заставляет
   # gcc/pkg-config искать там. Путь поиска обёртки gcc из nixpkgs жёстко
