@@ -59,7 +59,10 @@ RAM, которую хост не может забрать сам. Поэтом
 отдаёт хосту освобождённые страницы, а таймер `proactive-reclaim` каждые 5 минут
 освобождает в госте самый холодный кэш сверх 1 ГБ (`memory.reclaim`).
 Почему не DAX и не DAMON_RECLAIM — в комментарии в `agent-vm.nix`. `/tmp` в VM
-лежит на диске (`tmp.img`, очищается при загрузке), а не в RAM. Сколько VM
+лежит на диске (`tmp.img`, очищается при загрузке), а не в RAM; журнал
+systemd (корень гостя — tmpfs) ограничен 64 МБ. До 2026-11-12 таймер падал
+(`status=127`, в PATH юнита не было `awk`), и VM на хосте росла — если снова
+растёт, первым делом `agent-vm shell systemctl status proactive-reclaim`. Сколько VM
 реально занимает на хосте, смотреть по RSS процесса qemu. У virtiofsd RSS тоже
 большой, но это та же память гостя (`RssShmem` в `/proc/<pid>/status`), не
 складывать.
@@ -210,6 +213,11 @@ claude-use                   # кто сейчас активен и почем�
 на хосте запускаются только разрешённые (`claude-managed.nix`). Браузер —
 Chromium из nixpkgs. На хосте в сессии Hyprland окно видно;
 `PLAYWRIGHT_MCP_HEADLESS=1` оставляет headless. В VM — только headless.
+
+В VM есть и обычный `chromium` (только `--headless`): для puppeteer,
+chrome-devtools-mcp, lighthouse — они находят его через `CHROME_PATH` /
+`PUPPETEER_EXECUTABLE_PATH` и не качают свой Chrome. Там же Rust
+(`cargo`/`rustc`/`clippy`/`rustfmt`), `fzf`, `yq`, `bat`, `btop`.
 
 ### notebooklm-py в VM
 

@@ -822,6 +822,12 @@ in
           # Те же две переменные, что в modules/nixos/notebooklm-tooling.nix.
           PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers}";
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
+          # Chromium из systemPackages для всего, что не Playwright: puppeteer
+          # (иначе качает свой Chrome, который на NixOS не запускается без
+          # nix-ld-библиотек), chrome-devtools-mcp, lighthouse (CHROME_PATH).
+          CHROME_PATH = "${pkgs.chromium}/bin/chromium";
+          PUPPETEER_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
+          PUPPETEER_SKIP_DOWNLOAD = "1";
         } // lib.optionalAttrs cfg.services {
           # Те же клиентские переменные, что задавала бывшая agent-sandbox (agent-services.nix в ветке `agent-sandbox`).
           PGHOST = "127.0.0.1";
@@ -966,6 +972,18 @@ in
           # поэтому он делается на хосте, а файл сессии копируется внутрь
           # (docs/AGENT-VM.md).
           uv playwright-driver.browsers
+          # Отдельный Chromium (2026-11-12, по мотивам набора virtua.sh/claude-ssh):
+          # Playwright свой браузер находит сам (PLAYWRIGHT_BROWSERS_PATH), а
+          # puppeteer, chrome-devtools-mcp, lighthouse и просто `chromium
+          # --headless` ищут обычный бинарник -- см. CHROME_PATH/
+          # PUPPETEER_EXECUTABLE_PATH в sessionVariables. Окна нет (VM без
+          # графики), только --headless.
+          chromium
+          # Остальное из того же набора, чего в VM не было: Rust (cargo/rustc
+          # из nixpkgs работают сразу, без `rustup default`; конкретную версию
+          # проекта -- через mise), и CLI-мелочи, которые агенты зовут сами.
+          cargo rustc rustfmt clippy
+          fzf yq-go bat btop
         ];
 
         # Терминал в браузере. --check-origin: страница в браузере пользователя
@@ -1090,6 +1108,15 @@ in
 
         boot.tmp.cleanOnBoot = true;
 
+        # Корень гостя -- tmpfs, значит /var/log/journal лежит в RAM гостя (а
+        # через неё -- в RAM хоста), и по умолчанию journald растёт до 10 %
+        # размера ФС: 214 МБ за сутки работы (2026-11-12). Журнал VM нужен
+        # только для разбора текущей сессии -- 64 МБ хватает.
+        services.journald.settings.Journal = {
+          SystemMaxUse = "64M";
+          RuntimeMaxUse = "64M";
+        };
+
         # Проактивное освобождение файлового кэша гостя, чтобы free page
         # reporting (microvm.balloon выше) мог вернуть его хосту.
         # Зачем вообще: общие папки кэшируются ДВАЖДЫ -- в страничном кэше
@@ -1114,7 +1141,13 @@ in
         # RAM гостя, который он отображает для virtiofs, ТЕ ЖЕ страницы, что и у
         # qemu, а не его собственная память (RssAnon ~35 МБ). Считайте VM один
         # раз, по RSS qemu.
+        # path: у юнитов NixOS в PATH по умолчанию только coreutils/findutils/
+        # grep/sed/systemd, awk там нет. Без этой строки сервис с 2026-11-02
+        # каждые 5 минут падал со status=127 и кэш не освобождался вообще --
+        # VM на хосте снова раздувалась (4.6 ГБ RSS qemu при 1.5 ГБ занятых в
+        # госте, 2026-11-12).
         systemd.services.proactive-reclaim = {
+          path = [ pkgs.gawk ];
           serviceConfig.Type = "oneshot";
           script = ''
             keep=$((1024 * 1024))   # КиБ
