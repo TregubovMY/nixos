@@ -123,6 +123,12 @@
       # nix store (home-manager), файловая система read-only. Значение
       # хранится декларативно тут.
       url."git@br.rnds.pro:".insteadOf = "https://br.rnds.pro/";
+      # То же для GitHub (2026-11-11): аутентификация у нас только через
+      # SSH-агент Bitwarden, https-логина/токена на машине нет. Remote с
+      # https://github.com/... (clone по ссылке с сайта) иначе просит
+      # Username/Password и на push отвечает "Repository not found" --
+      # GitHub так маскирует отказ в доступе к приватному репозиторию.
+      url."git@github.com:".insteadOf = "https://github.com/";
       # Глобальная/умолчательная идентичность -- GitHub и всё остальное, что
       # не покрыто блоком includeIf ниже. Раньше намеренно не задавалась
       # (настоящая личная идентичность, та же граница, что и у ключей
