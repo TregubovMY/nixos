@@ -136,6 +136,18 @@ in
   # Защищено существованием самого файла -- та же дисциплина идемпотентности,
   # что у codeDirs в shell.nix: выполняется один раз за всё время, так что
   # никогда не воюет с версией, позже изменённой вручную через `mise use -g`.
+  # Пакеты, которые mise ставит в КАЖДЫЙ новый Python (`default_packages_file`,
+  # по умолчанию ~/.default-python-packages, формат requirements.txt):
+  # https://mise.jdx.dev/lang/python.html#default-python-packages
+  # PyYAML (2026-11-12): агенты регулярно парсят YAML через
+  # `python3 -c 'import yaml'`, а в голом Python его нет. В Python, уже
+  # установленные до появления файла, ставится один раз руками:
+  # `for p in ~/.local/share/mise/installs/python/*/bin/python3; do $p -m pip install pyyaml; done`.
+  # Agent-VM видит те же установки (только чтение), так что yaml есть и там.
+  home.file.".default-python-packages".text = ''
+    pyyaml
+  '';
+
   home.activation.miseGlobalTools = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     if [ ! -e "$HOME/.config/mise/config.toml" ]; then
       run ${pkgs.mise}/bin/mise use --global -y node@lts go@latest python@latest

@@ -117,6 +117,10 @@
     fd
     fzf
     jq
+    # YAML/TOML/XML из шелла (`yq '.a.b' f.yaml`, `yq -o json`): агенты
+    # без него пытались `python3 -c 'import yaml'` и падали (2026-11-12).
+    # Это Go-версия (mikefarah), не python-обёртка над jq с тем же именем.
+    yq-go
     tree
     unzip
     # `unzip` распаковывает, но не упаковывает: для создания архивов нужен

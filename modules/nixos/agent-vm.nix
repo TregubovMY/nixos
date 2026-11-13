@@ -948,7 +948,11 @@ in
         };
 
         environment.systemPackages = with pkgs; [
-          git curl jq ripgrep fd tmux vim gnumake gcc nodejs python3 mise
+          git curl jq ripgrep fd tmux vim gnumake gcc nodejs mise
+          # Системный Python (папка без пина mise падает сюда) сразу с PyYAML:
+          # агенты парсят YAML через `import yaml` (2026-11-12). Python из mise
+          # получает его через ~/.default-python-packages (modules/home/mise.nix).
+          (python3.withPackages (ps: [ ps.pyyaml ]))
           docker-compose docker-buildx
           # Зависимости сборки для компилируемых mise сред выполнения и
           # нативных gem'ов/аддонов npm (ruby, node-gyp, pg, ...), клиенты для
@@ -1192,7 +1196,7 @@ in
           wantedBy = [ "multi-user.target" ];
           after = [ "network.target" "dsh-install.service" ];
           # Системный профиль последним, как для kandev: dsh тоже запускает агентов.
-          path = [ pkgs.nodejs pkgs.pnpm pkgs.git pkgs.python3 pkgs.gh claudeAccounts "/run/current-system/sw" ];
+          path = [ pkgs.nodejs pkgs.pnpm pkgs.git (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) pkgs.gh claudeAccounts "/run/current-system/sw" ];
           environment = {
             HOME = home;
             NPM_CONFIG_PREFIX = npmPrefix;
