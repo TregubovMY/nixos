@@ -1,0 +1,93 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "litellm/glm-5.2",
+  "provider": {
+    "litellm": {
+      "models": {
+        "claude-sonnet-4-6": {
+          "name": "claude-sonnet-4-6"
+        },
+        "claude-sonnet-4-6[1m]": {
+          "name": "claude-sonnet-4-6[1m]"
+        },
+        "claude-opus-4-7": {
+          "name": "claude-opus-4-7"
+        },
+        "claude-opus-4-7[1m]": {
+          "name": "claude-opus-4-7[1m]"
+        },
+        "claude-opus-4-8": {
+          "name": "claude-opus-4-8"
+        },
+        "claude-opus-5": {
+          "name": "claude-opus-5"
+        },
+        "claude-fable-5": {
+          "name": "claude-fable-5"
+        },
+        "claude-haiku-4-5-20251001": {
+          "name": "claude-haiku-4-5-20251001"
+        },
+        "gpt-6-sol": {
+          "name": "gpt-6-sol"
+        },
+        "gpt-6-astra": {
+          "name": "gpt-6-astra"
+        },
+        "claude-opus-5-5": {
+          "name": "claude-opus-5-5"
+        },
+        "qwen-3.8-27b": {
+          "name": "qwen-3.8-27b"
+        },
+        "kimi-k2.6": {
+          "name": "kimi-k2.6"
+        },
+        "kimi-k2.7-code": {
+          "name": "kimi-k2.7-code"
+        },
+        "nemotron-3.5-lightning-free": {
+          "name": "nemotron-3.5-lightning-free"
+        },
+        "glm-5.2": {
+          "name": "glm-5.2"
+        },
+        "glm-5-turbo": {
+          "name": "glm-5-turbo"
+        },
+        "glm-5.3-flash": {
+          "name": "glm-5.3-flash"
+        },
+        "mimo-v2.6-flash": {
+          "name": "mimo-v2.6-flash"
+        },
+        "mimo-v2.6-pro": {
+          "name": "mimo-v2.6-pro"
+        },
+        "minimax-m2.5-free": {
+          "name": "minimax-m2.5-free"
+        },
+        "minimax-m2.7": {
+          "name": "minimax-m2.7"
+        },
+        "minimax-m3": {
+          "name": "minimax-m3"
+        },
+        "deepseek-v4-flash": {
+          "name": "deepseek-v4-flash"
+        },
+        "mimo-v2.5": {
+          "name": "mimo-v2.5"
+        }
+      },
+      "name": "litellm",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "https://litellm.api.rnds.pro",
+        "headers": {
+          "x-litellm-api-key": "{file:~/.config/agent-secrets/litellm-token}"
+        }
+      }
+    }
+  }
+}

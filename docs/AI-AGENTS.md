@@ -7,6 +7,7 @@
 
 ```bash
 ai          # = claude на хосте, в этой папке (или просто claude / opencode)
+aio         # = opencode на хосте (корпоративный GLM через LiteLLM)
 ```
 `claude`/`opencode` стоят системно (`modules/nixos/desktop-apps.nix`,
 §5.5 в `system-plan.md`). Для быстрого вопроса и правок в своих проектах —
@@ -22,6 +23,7 @@ ai          # = claude на хосте, в этой папке (или прос�
 ```bash
 agent-vm up                    # один раз после загрузки
 cd ~/code/my/app && aiv        # claude в VM в этой папке (= ai --vm)
+cd ~/code/my/app && aiov       # opencode в VM в этой папке (= ai --opencode --vm)
 ```
 
 Полная шпаргалка (конфиг, что общее с хостом, риски) —

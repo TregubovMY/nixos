@@ -21,6 +21,7 @@ agent-vm up                        # поднять VM, записать git-и�
 cd ~/code/my/app
 agent-vm claude                    # claude в VM, в этой же папке   (то же: ai --vm, aiv)
 agent-vm claude --continue         # продолжить сессию (общая с хостом)
+agent-vm opencode                  # opencode в VM, в этой папке (то же: ai --opencode --vm, aiov)
 agent-vm shell [команда]           # шелл/команда в VM, в этой папке
 agent-vm forward 3000 5432         # 127.0.0.1:порт на хосте -> тот же порт в VM (ssh -L); 5432 — Postgres VM
 agent-vm docker-load postgres:16   # скопировать образ из podman хоста в Docker VM
@@ -216,8 +217,18 @@ Nix-пакет `claude-code` неизменяем. Активация home-manag
 `modules/home/mise.nix`) ставит Claude Code в `~/.npm-global`, если его там нет;
 дальше он обновляется сам (канал `latest`). Обёртка `claude` запускает
 `~/.npm-global/bin/claude`, если он есть, иначе nix-бинарь — базовые
-настройки применяются в обоих случаях. В VM — свой `~/.npm-global`, туда Claude Code ставит
-сервис `claude-npm-install` при старте VM (до 2026-11-02 его не было, и VM
-отставала на Nix-версии). Откат:
-`npm install -g @anthropic-ai/claude-code@<версия>`.
+настройки применяются в обоих случаях. В VM — свой `~/.npm-global`: туда
+Claude Code и opencode (`opencode-ai`) ставит сервис `agent-npm-install` при
+старте VM, а таймер `agent-npm-update` раз в сутки обновляет их до `@latest`
+(dsh не трогает — у него закреплённая версия). Список — `npmAgents` в
+`agent-vm.nix`. Откат: `npm install -g @anthropic-ai/claude-code@<версия>`
+(или `opencode-ai@<версия>`).
+
+### opencode в VM
+
+`aiov` / `agent-vm opencode`. Конфиг — `/etc/opencode/opencode.json` в госте
+(`OPENCODE_CONFIG`) — копия `modules/home/opencode/opencode.json` на момент
+сборки (на хосте `~/.config/opencode/opencode.json` ссылается прямо на этот файл).
+Правка доходит до VM после `switch` и `agent-vm down && up`. Токен шлюза — из
+`~/.config/agent-secrets` (смонтирован только на чтение).
 

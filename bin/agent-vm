@@ -11,6 +11,7 @@
 #   agent-vm down                    остановить её (диски остаются)
 #   agent-vm claude [аргументы claude...]
 #                                    claude-code в VM, в папке, где вы находитесь
+#   agent-vm opencode [аргументы...] opencode в VM (корпоративный GLM через LiteLLM), в этой папке
 #   agent-vm shell [команда...]      оболочка (или команда) в VM, в папке, где вы находитесь
 #   agent-vm forward ПОРТ...         открыть 127.0.0.1:ПОРТ на хосте -> ПОРТ в VM (ssh -L, в фоне;
 #                                    5432 = её Postgres, 6379 = её Redis)
@@ -214,7 +215,7 @@ case "$cmd" in
   down)
     systemctl stop "$unit"
     ;;
-  claude | shell)
+  claude | opencode | shell)
     shift
     cwd="$(pwd -P)"
     if covered "$cwd"; then
@@ -228,8 +229,8 @@ case "$cmd" in
     # подгружается здесь -- тем же файлом, что используют login-оболочки и
     # kandev (agent-vm.nix, /etc/agent-vm/env.sh).
     prefix="cd $(printf '%q' "$workdir") && . /etc/agent-vm/env.sh && exec "
-    if [ "$cmd" = claude ]; then
-      remote="${prefix}claude $(quote_args "$@")"
+    if [ "$cmd" = claude ] || [ "$cmd" = opencode ]; then
+      remote="${prefix}$cmd $(quote_args "$@")"
     elif [ "$#" -gt 0 ]; then
       remote="${prefix}$(quote_args "$@")"
     else

@@ -561,6 +561,12 @@ in
             "Bash(psql:*)" "Bash(redis-cli:*)" "Bash(pg_dump:*)"
           ];
           npmPrefix = "${home}/.npm-global";
+          # Агенты, которые ставятся и обновляются из npm (agent-npm-install
+          # ниже): имя бинаря -> пакет.
+          npmAgents = {
+            claude = "@anthropic-ai/claude-code";
+            opencode = "opencode-ai";
+          };
           # dsh web отказывается от не-loopback --host ("would expose remote code
           # execution to the network"), поэтому слушает 127.0.0.1:3081, а socat
           # выставляет его на 0.0.0.0:3080 для проброса порта хоста;
@@ -620,6 +626,8 @@ in
               '')
             [ "settings.json" "CLAUDE.md" ];
         };
+
+        environment.etc."opencode/opencode.json".source = ../home/opencode/opencode.json;
 
         environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
           allowManagedPermissionRulesOnly = true;
@@ -813,6 +821,13 @@ in
           CHROME_PATH = "${pkgs.chromium}/bin/chromium";
           PUPPETEER_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
           PUPPETEER_SKIP_DOWNLOAD = "1";
+          # Конфиг opencode (корпоративный шлюз LiteLLM): тот же attrset, что
+          # у хоста (modules/home/opencode/opencode.json, копия на момент сборки). ~/.config/opencode хоста
+          # в VM не смонтирован (домашний каталог VM -- свой диск), поэтому
+          # файл в /etc + OPENCODE_CONFIG (документированная переменная
+          # opencode для пути к конфигу). Токен -- {file:~/.config/agent-
+          # secrets/...}, та же папка смонтирована в VM только для чтения.
+          OPENCODE_CONFIG = "/etc/opencode/opencode.json";
         } // lib.optionalAttrs cfg.services {
           # Те же клиентские переменные, что задавала бывшая agent-sandbox (agent-services.nix в ветке `agent-sandbox`).
           PGHOST = "127.0.0.1";
@@ -876,6 +891,7 @@ in
           export CPATH=/run/current-system/sw/include
           export LIBRARY_PATH=/run/current-system/sw/lib
           export PKG_CONFIG_PATH=/run/current-system/sw/lib/pkgconfig:/run/current-system/sw/share/pkgconfig
+          export OPENCODE_CONFIG=/etc/opencode/opencode.json
           export GIT_SSH_COMMAND='echo "git over ssh is not available in the agent VM: fetch/pull/push are done on the host" >&2; false'
         '';
         environment.extraOutputsToInstall = [ "dev" ];
@@ -1150,15 +1166,25 @@ in
           timerConfig = { OnBootSec = "5min"; OnUnitActiveSec = "5min"; };
         };
 
-        # Claude Code из npm в постоянный домашний каталог, двойник в VM для
-        # home.activation.claudeCodeNpm хоста (modules/home/mise.nix). Обёртка
-        # `claude` (claude-code.nix) предпочитает $NPM_CONFIG_PREFIX/
-        # bin/claude, который затем обновляется сам; без этой установки VM
-        # оставалась на неизменяемом пакете Nix (2.1.300 против 2.1.316 на
-        # хосте, 2026-11-02). После установки это пустая операция -- обновления
-        # -- забота самого Claude Code. Повторяется каждые 30 с, пока прокси
-        # недоступен.
-        systemd.services.claude-npm-install = {
+        # Агенты из npm в постоянный домашний каталог VM (~/.npm-global), с
+        # автообновлением (решение 2026-11-12: «всё по типу dsh, opencode,
+        # claude ставить с автообновлением»).
+        # - Claude Code: двойник home.activation.claudeCodeNpm хоста
+        #   (modules/home/mise.nix). Обёртка `claude` (claude-code.nix)
+        #   предпочитает $NPM_CONFIG_PREFIX/bin/claude; без этой установки VM
+        #   оставалась на неизменяемом пакете Nix (2.1.300 против 2.1.316 на
+        #   хосте, 2026-11-02).
+        # - opencode (opencode-ai, 2026-11-13): в VM его не было вовсе. Пакет
+        #   npm тянет готовый бинарник под linux-x64 (optionalDependencies),
+        #   запускается через nix-ld; проверено вживую (1.19.5, запрос к
+        #   glm-5.2 через прокси прошёл). Конфиг -- /etc/opencode (ниже).
+        # dsh здесь НЕ перечислен: его версия закреплена (dsh-install).
+        # Установка -- при каждой загрузке только недостающего (повтор каждые
+        # 30 с, пока прокси недоступен); обновление -- таймер раз в сутки,
+        # `npm install -g <пакет>@latest`, а не `npm update -g`: последний
+        # трогал бы и закреплённый dsh. Claude обновляется и сам -- двойное
+        # обновление безвредно.
+        systemd.services.agent-npm-install = {
           wantedBy = [ "multi-user.target" ];
           after = [ "network.target" ];
           path = [ pkgs.bash pkgs.nodejs ];
@@ -1169,13 +1195,30 @@ in
             User = cfg.user;
             Restart = "on-failure";
             RestartSec = 30;
-            ExecStart = pkgs.writeShellScript "claude-npm-install" ''
-              set -eu
-              [ -x "${npmPrefix}/bin/claude" ] && exit 0
-              npm install -g @anthropic-ai/claude-code
-            '';
+            ExecStart = pkgs.writeShellScript "agent-npm-install" (lib.concatStrings (lib.mapAttrsToList
+              (bin: pkg: ''
+                [ -x "${npmPrefix}/bin/${bin}" ] || npm install -g ${pkg}
+              '')
+              npmAgents));
           };
         };
+        systemd.services.agent-npm-update = {
+          after = [ "network.target" "agent-npm-install.service" ];
+          path = [ pkgs.bash pkgs.nodejs ];
+          environment = { HOME = home; NPM_CONFIG_PREFIX = npmPrefix; };
+          serviceConfig = {
+            Type = "oneshot";
+            User = cfg.user;
+            ExecStart = "${pkgs.nodejs}/bin/npm install -g ${lib.concatMapStringsSep " " (p: "${p}@latest") (lib.attrValues npmAgents)}";
+          };
+        };
+        systemd.timers.agent-npm-update = {
+          wantedBy = [ "timers.target" ];
+          # OnBootSec: VM обычно живёт меньше суток, без него таймер почти
+          # никогда бы не срабатывал.
+          timerConfig = { OnBootSec = "15min"; OnUnitActiveSec = "1d"; };
+        };
+
         systemd.services.dsh-web = {
           wantedBy = [ "multi-user.target" ];
           after = [ "network.target" "dsh-install.service" ];

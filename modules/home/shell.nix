@@ -81,6 +81,10 @@
       # (sclaude/ais/aih и дополнение agent-sandbox ушли вместе с
       # песочницей в ветку `agent-sandbox`, 2026-11-02.)
       aiv = "ai --vm";
+      # То же для opencode (корпоративный GLM через LiteLLM, 2026-11-13):
+      # `aio` -- на хосте, `aiov` -- в VM агентов.
+      aio = "ai --opencode";
+      aiov = "ai --opencode --vm";
       ".." = "cd ..";
       "..." = "cd ../..";
       gs = "git status";

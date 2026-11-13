@@ -17,19 +17,20 @@
 #
 # Имя заголовка: шлюзу нужен `x-litellm-api-key`, а не обычный
 # Authorization: Bearer (ai-public/LOCAL.md, "Если что-то не работает").
-{ ... }:
+#
+# Сам конфиг -- обычный JSON в репозитории, ./opencode/opencode.json
+# (2026-11-13, просьба: «конфиги только на чтение и минифицированы»).
+# ~/.config/opencode/opencode.json -- симлинк ПРЯМО на этот файл в checkout
+# (mkOutOfStoreSymlink), а не на копию в /nix/store: правка на месте сразу
+# видна opencode и попадает в git, switch не нужен. Цена: путь к checkout
+# зашит (~/code/nixos -- туда кладёт репозиторий bin/install-host); в другом
+# месте ссылка будет битой. Тот же файл берёт agent-vm (agent-vm.nix,
+# /etc/opencode), но в VM -- копией на момент сборки: там правка доходит
+# после switch и `agent-vm down && up`.
+# Модели: что разрешено ключу -- `GET /v1/models` шлюза (ai-public/local/
+# litellm.md); добавлять в provider.litellm.models.
+{ config, ... }:
 {
-  xdg.configFile."opencode/opencode.json".text = builtins.toJSON {
-    "$schema" = "https://opencode.ai/config.json";
-    provider.litellm = {
-      npm = "@ai-sdk/openai-compatible";
-      name = "litellm";
-      options = {
-        baseURL = "https://litellm.api.rnds.pro";
-        headers."x-litellm-api-key" = "{file:~/.config/agent-secrets/litellm-token}";
-      };
-      models."glm-5.2".name = "glm-5.2";
-    };
-    model = "litellm/glm-5.2";
-  };
+  xdg.configFile."opencode/opencode.json".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/code/nixos/modules/home/opencode/opencode.json";
 }

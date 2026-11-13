@@ -95,6 +95,22 @@ Docker-совместимом режиме (подробности и причи
 claude (или `/logout`, затем `/login`). Переключатель нескольких аккаунтов
 (`claude-use`) убран 2026-11-12 и лежит в ветке `claude-accounts`.
 
+## opencode (корпоративный GLM)
+
+`aio` — opencode на хосте, `aiov` — в VM (`ai --opencode [--vm]`,
+`agent-vm opencode`). Модель — `glm-5.2` через корпоративный шлюз LiteLLM,
+токен — файл `~/.config/agent-secrets/litellm-token` (README, «Секреты»).
+Конфиг один на хост и VM: `modules/home/opencode/opencode.json` — на хосте `~/.config/opencode/opencode.json` ссылается прямо на него, правка на месте сразу в git. VPN не нужен:
+шлюз сейчас отвечает на публичном адресе (с VPN — на `172.22.201.2`, для VM
+это разрешено исключением в прокси).
+
+**`Configuration is invalid at .../.opencode/agents/<x>.md ... got "Read, Grep,
+Glob, Bash" tools`.** В `.opencode/agents/` лежит агент в формате Claude Code
+(`tools:` строкой, `model: sonnet`), а opencode ждёт `tools:` объектом. Такие
+симлинки ставит `extras.sh` из llm-dev-template (ссылка на `.agents/agents/`);
+пока он не умеет формат opencode — удалить симлинки из `.opencode/agents/`
+(они сгенерированы и в `.git/info/exclude`).
+
 ## Как провести задачу через агента (спека → код → ревью)
 
 Пошагово — `docs/AI-AGENTS.md`, «Процесс задачи». Коротко: задача в

@@ -4,6 +4,8 @@
 #   ai [аргументы claude...]   прямо на хосте, в этой папке
 #   ai --vm      [аргументы...] в microVM агентов (agent-vm: свой Docker, только интернет), в этой папке;
 #                              папка должна быть в agentVm.mounts
+#   ai --opencode [--vm] ...   opencode вместо claude (корпоративный GLM через LiteLLM;
+#                              modules/home/opencode/opencode.json), на хосте или в VM
 #
 # Сессии одинаковы, где бы он ни запускался: claude-code привязывает
 # транскрипты к рабочему каталогу, VM монтирует проекты по их путям на хосте,
@@ -17,10 +19,12 @@
 set -euo pipefail
 
 where=host
+tool=claude
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) where=host ;;
     --vm) where=vm ;;
+    --opencode) tool=opencode ;;
     -h | --help)
       sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//' >&2
       exit 0
@@ -31,7 +35,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-case "$where" in
-  host) exec "${AI_CLAUDE:-/run/current-system/sw/bin/claude}" "$@" ;;
-  vm) exec agent-vm claude "$@" ;;
+case "$where:$tool" in
+  host:claude) exec "${AI_CLAUDE:-/run/current-system/sw/bin/claude}" "$@" ;;
+  host:opencode) exec "${AI_OPENCODE:-/run/current-system/sw/bin/opencode}" "$@" ;;
+  vm:*) exec agent-vm "$tool" "$@" ;;
 esac

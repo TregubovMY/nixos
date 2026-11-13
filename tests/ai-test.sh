@@ -16,6 +16,10 @@ cat >"$tmp/bin/claude" <<FAKE
 #!$(command -v bash)
 echo "host \$*" >>"$tmp/ai.log"
 FAKE
+cat >"$tmp/bin/opencode" <<FAKE
+#!$(command -v bash)
+echo "host-opencode \$*" >>"$tmp/ai.log"
+FAKE
 cat >"$tmp/bin/agent-vm" <<FAKE
 #!$(command -v bash)
 echo "vm \$*" >>"$tmp/ai.log"
@@ -24,7 +28,7 @@ chmod +x "$tmp/bin/"*
 
 ai() {
   rm -f "$tmp/ai.log"
-  (cd "$tmp" && env -i PATH="$tmp/bin:$PATH" AI_CLAUDE="$tmp/bin/claude" HOME="$tmp/home" \
+  (cd "$tmp" && env -i PATH="$tmp/bin:$PATH" AI_CLAUDE="$tmp/bin/claude" AI_OPENCODE="$tmp/bin/opencode" HOME="$tmp/home" \
     bash "$repo_root/bin/ai" "$@") >/dev/null 2>&1 || true
 }
 
@@ -37,6 +41,14 @@ expect grep -qx 'host --vm' "$tmp/ai.log"
 t "ai --vm"
 ai --vm -c
 expect grep -qx 'vm claude -c' "$tmp/ai.log"
+
+t "ai --opencode"
+ai --opencode x
+expect grep -qx 'host-opencode x' "$tmp/ai.log"
+ai --opencode --vm y
+expect grep -qx 'vm opencode y' "$tmp/ai.log"
+ai --vm --opencode
+expect grep -qx 'vm opencode' "$tmp/ai.log"
 
 # claude-sync: база побеждает для своих ключей, чужие ключи остаются,
 # исполняющие команды (hooks, statusLine) вычищаются; MCP сливается.
