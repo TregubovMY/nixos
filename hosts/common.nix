@@ -26,6 +26,7 @@ in
     ../modules/nixos/desktop-apps.nix
     ../modules/nixos/claude-managed.nix
     ../modules/nixos/firefox.nix
+    ../modules/nixos/corp-ca.nix # корпоративный CA RNDSOFT WWW (система + Firefox)
     ../modules/nixos/exit-identity.nix # TZ exit-ноды для Firefox/Chrome (правдоподобность прокси)
     ../modules/nixos/hyprland.nix
     ../modules/nixos/greetd.nix
@@ -132,6 +133,7 @@ in
       ../modules/home/android.nix
       ../modules/home/opencode.nix
       ../modules/home/glab.nix
+      ../modules/home/corp-ca-chrome.nix
     ];
     home.stateVersion = "24.05";
   };

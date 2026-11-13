@@ -310,6 +310,15 @@ Ghostty ставит `TERM=xterm-ghostty`, а на сервере такого t
 `nixos-rebuild switch` в новых окнах Ghostty. Срочно, без пересборки:
 `TERM=xterm-256color ssh host`.
 
+**Внутренний сервис `*.rnds.local`: `certificate verify failed (unable to get
+issuer certificate)` в Ruby, а в браузере/`curl` всё открывается.** Корпоративные
+CA RNDSOFT ставятся в систему, Firefox и Chrome из
+`https://rnds.pro/certs/bundle_ca.crt` (`modules/nixos/packages/rndsoft-ca.nix`).
+Если компания обновила бандл, сборка упадёт с несовпадением хеша — `make
+certs-update`, затем `make switch`. Ruby (в отличие от `curl` и браузеров) не
+верит промежуточному CA без корня, поэтому без этого бандла ломается первым.
+Контейнеры и agent-VM системное хранилище не наследуют.
+
 ### Как пользоваться корпоративным LiteLLM (opencode)?
 
 Нужны рабочий VPN (`nmcli connection up work`) и токен в

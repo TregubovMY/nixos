@@ -61,6 +61,18 @@ switch:
 disko-test:
 	nix build .#checks.$(SYSTEM).disko-luks-btrfs -L
 
+# Обновить хеш корпоративного бандла CA RNDSOFT по текущему файлу на сайте
+# (modules/nixos/packages/rndsoft-ca.nix). Дальше -- `make switch`; сборка
+# сама проверит, что корень и цепочка на месте.
+RNDSOFT_CA_NIX := modules/nixos/packages/rndsoft-ca.nix
+.PHONY: certs-update
+certs-update:
+	@url=$$(sed -n 's/^ *url = "\(.*bundle_ca.crt\)";/\1/p' $(RNDSOFT_CA_NIX)); \
+	hash=$$(nix store prefetch-file --json "$$url" | sed -n 's/.*"hash":"\([^"]*\)".*/\1/p'); \
+	[ -n "$$hash" ] || { echo "не удалось скачать $$url" >&2; exit 1; }; \
+	sed -i "s|hash = \"sha256-[^\"]*\";|hash = \"$$hash\";|" $(RNDSOFT_CA_NIX); \
+	echo "$$url -> $$hash"; git --no-pager diff --stat -- $(RNDSOFT_CA_NIX)
+
 # Тест bin/ai с заглушками (секунды) -- тот же скрипт, что запускает
 # flake-проверка `scripts`, без shellcheck.
 .PHONY: test
