@@ -10,7 +10,26 @@
 # каждый плагин LazyVim по умолчанию. Не обходится -- это принятая цена
 # выбора LazyVim (запрошен) вместо полностью декларативной альтернативы вроде
 # nixvim.
-{ pkgs, ... }:
+{ config, lib, pkgs, ... }:
+let
+  # Каждый файл ./neovim -> симлинк ПРЯМО на файл в checkout (2026-11-13,
+  # просьба «конфиги только на чтение»): правка ~/.config/nvim/lua/... на месте
+  # меняет файл репозитория, switch не нужен. Раньше было
+  # `source = ./neovim; recursive = true` -- файлы вели в /nix/store (только
+  # чтение). Пофайлово, а не одной ссылкой на каталог: ~/.config/nvim остаётся
+  # обычным каталогом, где nvim/lazy.nvim сами пишут lazy-lock.json и
+  # lazyvim.json, и switch не упирается в уже существующий каталог.
+  # Новый файл: создать в modules/home/neovim/ и сделать switch (ссылку на
+  # файл, созданный прямо в ~/.config/nvim, Nix не заведёт -- он останется вне
+  # git). Путь к checkout зашит, как у opencode (modules/home/opencode.nix).
+  repoDir = "${config.home.homeDirectory}/code/nixos/modules/home/neovim";
+  files = dir:
+    lib.concatLists (lib.mapAttrsToList
+      (name: type:
+        if type == "directory" then map (f: "${name}/${f}") (files (dir + "/${name}"))
+        else [ name ])
+      (builtins.readDir dir));
+in
 {
   programs.neovim.enable = true;
   # Задано явно, чтобы убрать предупреждения eval home-manager «значение по
@@ -47,10 +66,11 @@
   # mason-lspconfig устанавливал их автоматически.
   home.packages = with pkgs; [ ripgrep fd gcc lazygit git ruby-lsp rubocop ];
 
-  xdg.configFile."nvim" = {
-    source = ./neovim;
-    recursive = true;
-  };
+  xdg.configFile = lib.listToAttrs (map
+    (f: lib.nameValuePair "nvim/${f}" {
+      source = config.lib.file.mkOutOfStoreSymlink "${repoDir}/${f}";
+    })
+    (files ./neovim));
 
   # Раньше не было задано вовсе -- yazi (modules/home/yazi.nix) откатывается
   # на то, что говорит `$EDITOR`, для своего действия "open" над текстовым
