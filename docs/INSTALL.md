@@ -119,8 +119,8 @@ lanzaboote (подписан загрузчик-«заглушка», ядро �
 6. **Рабочий VPN**: `nmcli connection import type openvpn file work.ovpn`.
    DNS `172.22.1.1` для `rnds.pro` и `local` привязывается к поднятому VPN автоматически (dispatcher в `base.nix` ловит `vpn-up`, имя профиля не важно), руками ничего не нужно.
 7. **Календарь**: `dcal account add google`.
-8. **VM агентов и аккаунты Claude**: `agentVm.mounts` в конфиге хоста, аккаунты
-   (`claude-use --add`, вход в каждый) — docs/AGENT-VM.md.
+8. **Claude и VM агентов**: `claude`, затем `/login` (один логин в `~/.claude`);
+   папки для VM — `agentVm.mounts` в конфиге хоста, docs/AGENT-VM.md.
 
 ## Обновление уже установленной системы
 

@@ -15,7 +15,7 @@
 - [ ] agent-vm (`agent-vm down && agent-vm up && agent-vm test`):
       в VM `sudo touch f && sudo chmod 4755 f` и `sudo mknod d b 259 0` в
       смонтированной папке → на хосте `f` принадлежит max без setuid-root,
-      `mknod` отказывает; `settings.json` аккаунта в VM не пишется, логин и
+      `mknod` отказывает; `~/.claude/settings.json` в VM не пишется, логин и
       `claude --continue` работают.
 - [ ] agent-vm после `agent-vm down && agent-vm up`: `agent-vm status` даёт
       `dsh -> 200` (в `dsh-install` добавлены `sh` и `pnpm`), `claude-npm-install`

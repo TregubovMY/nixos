@@ -126,28 +126,25 @@ let
   #   - пути в логах/стектрейсах -- те, что открывает ваша IDE;
   # (та же идея, что использовала бывшая agent-sandbox, ветка `agent-sandbox`).
   home = config.users.users.${cfg.user}.home;
-  claudeRoot = "${home}/.local/share/claude-accounts";
-  claudeRules = "${home}/.config/claude-accounts";
+  # Каталог конфигурации Claude Code: обёртка `claude` (packages/claude-code.nix)
+  # задаёт CLAUDE_CONFIG_DIR=~/.claude, так что и .claude.json лежит внутри.
+  claudeDir = "${home}/.claude";
   miseInstalls = "${home}/.local/share/mise/installs";
 
   # Каталоги проектов, на запись, если не `ro`.
   projectMounts = map (m: { inherit (m) path; readOnly = m.ro; }) cfg.mounts;
-  # Claude: ТОЛЬКО перечисленные аккаунты + общее дерево (сессии, история,
-  # skills...) + правила путь->аккаунт. В каталоге каждого аккаунта лежит
-  # токен входа этого аккаунта, так что аккаунта, которого нет в списке, в VM
-  # нет вообще. Симлинки аккаунтов в shared/ относительные, поэтому
-  # разрешаются, потому что оба смонтированы под одним корнем.
+  # Claude: ~/.claude целиком (сессии, история, логин в .credentials.json --
+  # то есть токен входа виден в VM). До 2026-11-12 здесь монтировались только
+  # выбранные аккаунты из claude-accounts (ветка `claude-accounts`).
   claudeMounts =
-    [{ path = "${claudeRoot}/shared"; readOnly = false; }]
+    [{ path = claudeDir; readOnly = false; }]
     # Ревью 2026-11-02 (C1): то, что claude хоста загружает как инструкции или
-    # код, монтируется только для чтения поверх доступного на запись shared/
+    # код, монтируется только для чтения поверх доступного на запись ~/.claude
     # (как в agent-sandbox): подложенные из VM skill/agent/command/plugin
     # получили бы доверие у следующей сессии на хосте. Сессии остаются
     # доступными на запись.
-    ++ map (i: { path = "${claudeRoot}/shared/${i}"; readOnly = true; })
-      [ "skills" "agents" "commands" "plugins" ]
-    ++ map (a: { path = "${claudeRoot}/${a}"; readOnly = false; }) cfg.claudeAccounts
-    ++ [{ path = claudeRules; readOnly = true; }];
+    ++ map (i: { path = "${claudeDir}/${i}"; readOnly = true; })
+      [ "skills" "agents" "commands" "plugins" ];
   # Среды выполнения языков хоста (mise), только для чтения, как их
   # монтировала песочница.
   toolMounts = lib.optional cfg.miseInstalls { path = miseInstalls; readOnly = true; };
@@ -260,16 +257,6 @@ in
       });
     };
 
-    claudeAccounts = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      example = [ "personal" "work" ];
-      description = ''
-        Claude accounts (dirs under ~/.local/share/claude-accounts, see
-        bin/claude-use) visible in the VM. Each holds a login token: an
-        account not listed here cannot be stolen from the VM.
-      '';
-    };
 
     kandevTasksDir = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -524,9 +511,9 @@ in
     # systemd-tmpfiles создаёт отсутствующих родителей пути `d` как
     # root:root, поэтому на свежей машине ~/.config и ~/.local становились
     # принадлежащими root раньше, чем отрабатывал home-manager, и
-    # HM/DMS/claude-use падали с EACCES. Режим -- `-` намеренно: при явном
+    # HM/DMS/claude-use (тогда ещё был) падали с EACCES. Режим -- `-` намеренно: при явном
     # режиме `d` также делает chmod СУЩЕСТВУЮЩЕГО каталога (он сбрасывал
-    # chmod 700, который ставит claude-use); `-` применяет умолчание 0755
+    # chmod 700, который ставил claude-use); `-` применяет умолчание 0755
     # только при создании. Владение всё равно обеспечивается, что нам здесь и
     # нужно.
     systemd.tmpfiles.rules =
@@ -561,8 +548,8 @@ in
       restartIfChanged = false;
       config = { pkgs, utils, ... }:
         let
-          claudeAccounts = pkgs.callPackage ./packages/claude-accounts.nix { };
-          base = claudeAccounts.permissions;
+          claudeCode = pkgs.callPackage ./packages/claude-code.nix { };
+          base = claudeCode.permissions;
           # Что VM добавляет поверх правил хоста. VM -- то место, где агент
           # должен запускать контейнеры и ставить вещи, а её граница --
           # гипервизор + прокси, а не эти запросы. Правила про ДАННЫЕ в
@@ -595,45 +582,43 @@ in
 
         # Managed settings Claude Code, локальные для VM (/etc -- собственный
         # у гостя, никогда не общий). allowManagedPermissionRulesOnly делает
-        # ЭТО единственным источником правил allow/ask/deny: settings.json
-        # аккаунта -- общий файл (смонтирован с хоста), его списки разрешений
+        # ЭТО единственным источником правил allow/ask/deny: ~/.claude/
+        # settings.json -- общий файл (смонтирован с хоста), его списки разрешений
         # сливаются со всеми остальными областями, а allow не может
         # перебить ask, так что ослабить через другой файл невозможно, а запись
         # более мягких правил В общий файл ослабила бы и сессии хоста (Claude
         # перечитывает настройки вживую). defaultMode и т.п. по-прежнему
-        # приходят из аккаунта. Задокументированное поведение:
+        # приходят из ~/.claude/settings.json. Задокументированное поведение:
         # https://code.claude.com/docs/en/managed-settings.md
-        # settings.json/CLAUDE.md аккаунтов только для чтения в VM (2026-11-02,
+        # ~/.claude/settings.json и CLAUDE.md только для чтения в VM (2026-11-02,
         # ревью C1 упрощено): меняются только на хосте; собственные
         # настройки VM -- managed-settings.json ниже. Bind файла поверх самого
         # себя, внутри гостя -- virtiofs делится только целыми каталогами.
         # ВАЖНО: root в VM (sudo без пароля) может это размонтировать, так что
         # здесь это защита от случайностей, а не стена; собственные страховки
         # хоста -- modules/nixos/claude-managed.nix (хуки, MCP) и вычистка
-        # ключей в `claude-use sync`.
+        # ключей в `claude-sync`.
         # Служба, а не записи `fileSystems`: юнит монтирования, у которого
-        # исходного файла не существует (аккаунт без CLAUDE.md -- обычный
+        # исходного файла не существует (нет CLAUDE.md -- обычный
         # случай), заставляет systemd СОЗДАТЬ точку монтирования как каталог, и
         # через общую папку на запись этот пустой каталог `CLAUDE.md/` попадал
-        # в папки аккаунтов на хосте (найдено 2026-11-02). Здесь bind делается
+        # в ~/.claude на хосте (найдено 2026-11-02). Здесь bind делается
         # только для существующих обычных файлов; отсутствующие пропускаются.
-        systemd.services.claude-account-files-ro = {
+        systemd.services.claude-files-ro = {
           wantedBy = [ "multi-user.target" ];
           before = [ "kandev.service" "dsh-web.service" "ttyd.service" "sshd.service" ];
-          unitConfig.RequiresMountsFor = map (a: "${claudeRoot}/${a}") cfg.claudeAccounts;
+          unitConfig.RequiresMountsFor = [ claudeDir ];
           serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
           path = [ pkgs.util-linux ];
           script = lib.concatMapStrings
-            (a: lib.concatMapStrings
-              (f:
-                let p = lib.escapeShellArg "${claudeRoot}/${a}/${f}"; in ''
-                  if [ -f ${p} ] && [ ! -L ${p} ] && ! mountpoint -q ${p}; then
-                    mount --bind ${p} ${p}
-                    mount -o remount,bind,ro ${p}
-                  fi
-                '')
-              [ "settings.json" "CLAUDE.md" ])
-            cfg.claudeAccounts;
+            (f:
+              let p = lib.escapeShellArg "${claudeDir}/${f}"; in ''
+                if [ -f ${p} ] && [ ! -L ${p} ] && ! mountpoint -q ${p}; then
+                  mount --bind ${p} ${p}
+                  mount -o remount,bind,ro ${p}
+                fi
+              '')
+            [ "settings.json" "CLAUDE.md" ];
         };
 
         environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
@@ -839,11 +824,12 @@ in
         # login-оболочки (extraInit), `agent-vm claude/shell` (bin/agent-vm
         # подключает его в команде ssh) и kandev/dsh-web (их ExecStart), чьи
         # потомки -- агенты. PATH, в таком порядке:
-        # 1. обёртка аккаунтов (claude-accounts) -- перед всем, что может
+        # 1. обёртка claude (packages/claude-code.nix) -- перед всем, что может
         #    содержать другой `claude`: у shims mise он есть (случайный Claude
         #    Code в node у mise хоста), у npm-global -- собственный Claude Code.
-        #    Голый `claude` мимо обёртки запускается с ~/.claude и просит войти
-        #    (замечено 2026-11-02). Сама обёртка делает exec бинаря npm-global.
+        #    Голый `claude` мимо обёртки ищет .claude.json в $HOME, а не в
+        #    ~/.claude, и просит войти заново (замечено 2026-11-02 ещё с
+        #    аккаунтами). Сама обёртка делает exec бинаря npm-global.
         # 2. shims mise: бинарники `ruby`/`node`/`go`/gem разрешают версию из
         #    .tool-versions/mise.toml текущего каталога. Без них агенты вручную
         #    писали `PATH=~/.local/share/mise/installs/ruby/2.5.1/bin:...`
@@ -882,7 +868,7 @@ in
           ${lib.optionalString cfg.miseInstalls "export MISE_SHARED_INSTALL_DIRS=${miseInstalls}"}
           export GEM_HOME=${home}/.local/state/gems
           export GEM_PATH="$GEM_HOME:"
-          export PATH="${claudeAccounts}/bin:${home}/.local/share/mise-vm/shims:$GEM_HOME/bin:${home}/.local/bin:$PATH:${npmPrefix}/bin"
+          export PATH="${claudeCode}/bin:${home}/.local/share/mise-vm/shims:$GEM_HOME/bin:${home}/.local/bin:$PATH:${npmPrefix}/bin"
           export MISE_TRUSTED_CONFIG_PATHS=${lib.escapeShellArg (lib.concatStringsSep ":" (map (m: m.path) cfg.mounts ++ [ "${home}/.kandev" ]))}
           export MISE_GO_SET_GOROOT=false
           unset GOROOT
@@ -960,9 +946,9 @@ in
           pkg-config openssl zlib readline libyaml libffi libxml2 libxslt
           cmake go sqlite postgresql_16 redis
           wget unzip zip file less tree htop lsof bind.dnsutils
-          # ТОТ ЖЕ пакет-обёртка, что на хосте (claude, claude-use, ai):
-          # аккаунты, правила по пути и базовые настройки ведут себя одинаково.
-          claudeAccounts
+          # ТОТ ЖЕ пакет-обёртка, что на хосте (claude, claude-sync, ai):
+          # базовые настройки и MCP ведут себя одинаково.
+          claudeCode
           (callPackage ./packages/kandev.nix { })
           (callPackage ./packages/dsh-setup.nix { })
           ttyd gh which socat pnpm
@@ -1018,17 +1004,15 @@ in
           # PATH, а PATH юнита не включает environment.systemPackages -- у
           # Claude в задаче не было `make` (2026-11-02), как и gcc/psql/rg/...
           # Перечислен последним, чтобы явные пакеты выше по-прежнему побеждали.
-          path = [ pkgs.bash pkgs.nodejs pkgs.git pkgs.docker pkgs.gh claudeAccounts "/run/current-system/sw" ];
+          path = [ pkgs.bash pkgs.nodejs pkgs.git pkgs.docker pkgs.gh claudeCode "/run/current-system/sw" ];
           environment = {
             HOME = home;
             DOCKER_CONFIG = "/etc/agent-docker";
             GIT_CONFIG_SYSTEM = "/mnt/host-share/gitconfig";
-            # kandev сам запускает claude: через обёртку аккаунтов, как делал
-            # автозапуск песочницы (CLAUDE_CODE_EXECUTABLE=$(command -v claude)).
-            # Под каким аккаунтом идёт задача, определяется правилами по пути
-            # по папке worktree; `agent-vm account` (умолчание на стороне ssh)
-            # до этой службы не доходит.
-            CLAUDE_CODE_EXECUTABLE = "${claudeAccounts}/bin/claude";
+            # kandev сам запускает claude: через обёртку (базовые настройки,
+            # ~/.claude), как делал автозапуск песочницы
+            # (CLAUDE_CODE_EXECUTABLE=$(command -v claude)).
+            CLAUDE_CODE_EXECUTABLE = "${claudeCode}/bin/claude";
           };
           serviceConfig = {
             User = cfg.user;
@@ -1168,7 +1152,7 @@ in
 
         # Claude Code из npm в постоянный домашний каталог, двойник в VM для
         # home.activation.claudeCodeNpm хоста (modules/home/mise.nix). Обёртка
-        # `claude` (claude-accounts.nix) предпочитает $NPM_CONFIG_PREFIX/
+        # `claude` (claude-code.nix) предпочитает $NPM_CONFIG_PREFIX/
         # bin/claude, который затем обновляется сам; без этой установки VM
         # оставалась на неизменяемом пакете Nix (2.1.300 против 2.1.316 на
         # хосте, 2026-11-02). После установки это пустая операция -- обновления
@@ -1196,7 +1180,7 @@ in
           wantedBy = [ "multi-user.target" ];
           after = [ "network.target" "dsh-install.service" ];
           # Системный профиль последним, как для kandev: dsh тоже запускает агентов.
-          path = [ pkgs.nodejs pkgs.pnpm pkgs.git (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) pkgs.gh claudeAccounts "/run/current-system/sw" ];
+          path = [ pkgs.nodejs pkgs.pnpm pkgs.git (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) pkgs.gh claudeCode "/run/current-system/sw" ];
           environment = {
             HOME = home;
             NPM_CONFIG_PREFIX = npmPrefix;

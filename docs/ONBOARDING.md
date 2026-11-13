@@ -98,7 +98,7 @@ modules/
   nixos/                   СИСТЕМНЫЕ модули (сервисы, пакеты на всю систему)
     packages/              свои деривации пакетов (то, чего нет в nixpkgs)
   home/                    ПОЛЬЗОВАТЕЛЬСКИЕ модули (home-manager): shell, git, hyprland...
-bin/                       наши скрипты (agent-vm, ai, claude-use, install-host)
+bin/                       наши скрипты (agent-vm, ai, claude-sync, install-host)
 tests/                     тест для bin/ai
 docs/                      документация (таблица — в README.md и CLAUDE.md)
 system-plan.md             архитектура и «почему так»
@@ -125,7 +125,7 @@ Makefile                   короткие команды: make check, make dry
 | языки (ruby/node/go) | `modules/home/mise.nix` |
 | контейнеры и базы данных | `modules/nixos/podman.nix`, `dev-databases.nix` |
 | песочница для AI-агентов | `modules/nixos/agent-vm.nix`, `bin/agent-vm`, `docs/AGENT-VM.md` |
-| несколько аккаунтов Claude | `modules/nixos/packages/claude-accounts.nix`, `bin/claude-use` |
+| обёртка Claude Code (базовые настройки, MCP) | `modules/nixos/packages/claude-code.nix`, `bin/claude-sync` |
 | opencode и корпоративный LiteLLM | `modules/home/opencode.nix`, `docs/AI-AGENTS.md` |
 | сеть, VPN, прокси | `modules/nixos/base.nix`, `docs/REFERENCE.md` (раздел про Throne) |
 | SSH-доступ к машине | `modules/nixos/remote-access.nix` |

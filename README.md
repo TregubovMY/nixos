@@ -11,7 +11,7 @@ Boot, рабочий стол Hyprland + DankMaterialShell, home-manager, и mic
 | [docs/NIX-HOWTO.md](docs/NIX-HOWTO.md) | базовое в Nix: добавить пакет/модуль/машину, обновить, откатить |
 | [docs/DAILY-WORKFLOW.md](docs/DAILY-WORKFLOW.md) | как пользоваться день в день: редактор, файловый менеджер, горячие клавиши, растущий FAQ |
 | [docs/AI-AGENTS.md](docs/AI-AGENTS.md) | работа с AI-агентами — прямо на машине и в VM |
-| [docs/AGENT-VM.md](docs/AGENT-VM.md) | VM агентов и аккаунты Claude — команды, конфиг, шпаргалка |
+| [docs/AGENT-VM.md](docs/AGENT-VM.md) | VM агентов — команды, конфиг, шпаргалка |
 | [docs/REQUESTS.md](docs/REQUESTS.md) | журнал просьб и косяков: что просили, статус, где сделано — для переноса на другую машину |
 | [docs/FEATURES.md](docs/FEATURES.md) | фишки системы — что повторить на другой машине/ОС, чтобы не потерять удобство |
 | [docs/REFERENCE.md](docs/REFERENCE.md) | подробности и история решений по каждому компоненту |
@@ -28,7 +28,7 @@ hosts/<машина>/        configuration.nix (имя машины) + facter.js
 hosts/disk-config.nix  разметка диска (диск и размер swap задаются при установке)
 modules/nixos/         системные модули: база, десктоп, Hyprland, Secure Boot, agent-vm…
 modules/home/          пользовательские: shell, neovim, ghostty, Hyprland/DMS…
-bin/                   install-host, agent-vm, ai, claude-use, vm-ssh-on
+bin/                   install-host, agent-vm, ai, claude-sync, vm-ssh-on
 ```
 
 Машины: `mimir` (ноутбук). Новая — `bin/install-host <имя> <диск>`.
@@ -57,7 +57,7 @@ bin/                   install-host, agent-vm, ai, claude-use, vm-ssh-on
 
 Claude Code (и доски kandev/dsh) работают изолированно от остальной машины
 в microVM — **`docs/AI-AGENTS.md`** (вход), **`docs/AGENT-VM.md`**
-(полная шпаргалка: команды, конфиг, аккаунты Claude). Podman-песочница
+(полная шпаргалка: команды, конфиг). Podman-песочница
 `agent-sandbox` убрана 2026-11-02, лежит в ветке `agent-sandbox`.
 
 ## День в день

@@ -43,11 +43,11 @@
       # §5.5 AI-агенты для кода — пакеты уровня хоста для разового
       # интерактивного использования (system-plan.md §5.5); изолированный
       # путь — VM агентов, modules/nixos/agent-vm.nix и docs/AGENT-VM.md.
-      # claude-code за обёрткой с переключением аккаунтов: `claude` и
-      # `claude-use` (modules/nixos/packages/claude-accounts.nix, bin/claude-use).
+      # claude-code за обёрткой: базовые настройки и MCP (claude-sync),
+      # самообновляемая npm-установка (modules/nixos/packages/claude-code.nix).
       # Намеренно заменяет голый claude-code -- каждый запускатель должен
-      # выбирать аккаунт одним и тем же способом.
-      (callPackage ./packages/claude-accounts.nix { })
+      # получать одни и те же настройки.
+      (callPackage ./packages/claude-code.nix { })
       opencode
       # CLI GitLab для MR/issues/pipelines на br.rnds.pro (ai-public/local/
       # gitlab.md); хост задаётся GITLAB_HOST в modules/home/glab.nix, PAT

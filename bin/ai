@@ -4,28 +4,23 @@
 #   ai [аргументы claude...]   прямо на хосте, в этой папке
 #   ai --vm      [аргументы...] в microVM агентов (agent-vm: свой Docker, только интернет), в этой папке;
 #                              папка должна быть в agentVm.mounts
-#   ai --account ИМЯ ...       запустить этот один вызов под аккаунтом Claude ИМЯ (claude-use)
 #
 # Сессии одинаковы, где бы он ни запускался: claude-code привязывает
 # транскрипты к рабочему каталогу, VM монтирует проекты по их путям на хосте,
-# а все аккаунты делят одно дерево projects/ (bin/claude-use). Поэтому `ai` в
-# папке и позже `ai --vm` там видят одни и те же беседы (`ai --continue`).
-# (режимы agent-sandbox --sandbox/auto переехали в ветку `agent-sandbox`, 2026-11-02.)
+# а ~/.claude смонтирован в VM по тому же пути. Поэтому `ai` в папке и позже
+# `ai --vm` там видят одни и те же беседы (`ai --continue`).
+# (режимы agent-sandbox --sandbox/auto -- в ветке `agent-sandbox`, 2026-11-02;
+# `--account` и аккаунты -- в ветке `claude-accounts`, 2026-11-12.)
 #
 # Наши опции должны идти первыми; всё после них уходит в claude дословно.
 # Только длинные опции намеренно: у claude много коротких (-c, -p, -r, ...).
 set -euo pipefail
 
 where=host
-account=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) where=host ;;
     --vm) where=vm ;;
-    --account)
-      [ "$#" -ge 2 ] || { echo "ai: --account needs a name" >&2; exit 2; }
-      account="$2"; shift
-      ;;
     -h | --help)
       sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//' >&2
       exit 0
@@ -36,24 +31,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-env_args=()
-[ -z "$account" ] || env_args=(env "CLAUDE_ACCOUNT=$account")
-
 case "$where" in
-  host)
-    # Обёртка по абсолютному пути, а не то, что первым найдёт `claude` в PATH:
-    # mise ставит каталог bin от node перед ней, а claude-code, оказавшийся
-    # там (самообновление Claude Code ставит в тот node, под которым
-    # запущено, 2026-10-22), не имеет CLAUDE_CONFIG_DIR -> ~/.claude до
-    # введения аккаунтов -> логин.
-    # AI_CLAUDE переопределяет путь (в tests/ai-test.sh нет /run/current-system).
-    exec "${env_args[@]}" "${AI_CLAUDE:-/run/current-system/sw/bin/claude}" "$@"
-    ;;
-  vm)
-    # --account передаётся как собственная опция agent-vm: удалённая сторона
-    # читает CLAUDE_ACCOUNT из командной строки, которую он собирает, а не из
-    # этого окружения.
-    if [ -n "$account" ]; then exec agent-vm claude --account "$account" "$@"; fi
-    exec agent-vm claude "$@"
-    ;;
+  host) exec "${AI_CLAUDE:-/run/current-system/sw/bin/claude}" "$@" ;;
+  vm) exec agent-vm claude "$@" ;;
 esac

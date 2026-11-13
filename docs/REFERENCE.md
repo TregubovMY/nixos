@@ -793,6 +793,25 @@ fetch, worktree, tag…), `podman`/`docker`, `nix build/flake check/eval/develop
 `git config --global`). Правила общие для хоста, песочницы и VM; VM добавляет к ним
 `sudo`/`systemctl`/`psql`. Чтобы вернуть вопросы — вернуть строки из `allow` в `ask`.
 
+### Claude: аккаунты убраны, один `~/.claude` (2026-11-12)
+
+Переключатель аккаунтов (`claude-use`, правила папка → аккаунт, `shared/`
+с симлинками, `agentVm.claudeAccounts`, `agent-vm account`, `ai --account`)
+почти не использовался и мешал выносу agent-vm в отдельный flake
+(`docs/superpowers/specs/2026-11-12-agent-vm-flake-design.md`) — убран,
+код целиком в ветке `claude-accounts`. Осталось то, что от аккаунтов не
+зависело: обёртка `claude` (`packages/claude-code.nix`, бывший
+`claude-accounts.nix`) с базовыми настройками, MCP playwright и выбором
+npm-бинаря; `bin/claude-sync` — бывшие `sync_settings`/`sync_mcp` из
+`claude-use`. Обёртка задаёт `CLAUDE_CONFIG_DIR=~/.claude` явно: без
+него claude кладёт `.claude.json` в `$HOME` отдельным файлом, а virtiofs
+agent-vm делит только каталоги. В VM `~/.claude` смонтирован целиком
+(логин виден гостю — раньше так же были видны логины перечисленных
+аккаунтов), `settings.json`/`CLAUDE.md`/skills/agents/commands/plugins —
+только чтение, как раньше у аккаунтов. Перенос данных —
+`bin/claude-migrate-accounts` (копия, старое дерево — откат). Разделы
+ниже про аккаунты — история.
+
 ## Ревью репозитория Opus, 2026-11-02: что исправлено и что осталось
 
 Исправлено: tmpfiles agent-vm создавали родителей `~/.config`/`~/.local` как

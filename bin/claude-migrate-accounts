@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# claude-migrate-accounts -- одноразовый перенос данных Claude Code из раскладки
+# claude-accounts (~/.local/share/claude-accounts/<акк> + shared/) в обычный
+# ~/.claude (2026-11-12, аккаунты убраны в ветку `claude-accounts`).
+#
+#   bin/claude-migrate-accounts [АККАУНТ] --yes      по умолчанию АККАУНТ = work
+#
+# Что делает:
+#   - старые ~/.claude и ~/.claude.json (остались с времён до аккаунтов или от
+#     голого `claude` мимо обёртки) переименовываются в *.pre-accounts-<время>;
+#   - каталог аккаунта КОПИРУЕТСЯ в ~/.claude (логин .credentials.json,
+#     .claude.json, settings.json...), а его симлинки в ../shared/<x> заменяются
+#     копиями shared/<x> (сессии, история, skills, plugins...);
+#   - исходное дерево claude-accounts НЕ трогается: это откат (ветка
+#     `claude-accounts` работает с ним как раньше). Удалить руками, когда всё
+#     проверено -- команда печатается в конце.
+# Логины остальных аккаунтов (personal) не переносятся: в ~/.claude один логин,
+# другой аккаунт -- через /login.
+#
+# Запускать, когда НИ ОДИН claude не работает (ни на хосте, ни в agent-vm:
+# `agent-vm down`), иначе он допишет сессию в старое место. Скрипт можно
+# удалить из репозитория после переноса.
+set -euo pipefail
+
+die() { echo "claude-migrate-accounts: $*" >&2; exit 1; }
+
+root="${CLAUDE_ACCOUNTS_ROOT:-$HOME/.local/share/claude-accounts}"
+acct=work
+yes=""
+for a in "$@"; do
+  case "$a" in
+    --yes) yes=1 ;;
+    -h | --help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option: $a" ;;
+    *) acct="$a" ;;
+  esac
+done
+
+src="$root/$acct"
+dst="$HOME/.claude"
+[ -d "$src" ] && [ -f "$src/.credentials.json" ] || die "$src is not a logged-in account directory"
+[ -d "$root/shared" ] || die "$root/shared is missing"
+
+# Любой процесс, чей исполняемый файл -- claude (npm-установка или пакет Nix).
+# $$ исключается на случай, если путь скрипта сам совпадёт с шаблоном.
+if pgrep -u "$(id -u)" -f '(^|/)claude( |$)' | grep -vx "$$" >/dev/null; then
+  die "a claude process is still running (pgrep -af claude): close every session first"
+fi
+if systemctl is-active --quiet microvm@agent 2>/dev/null; then
+  die "agent-vm is running: agent-vm down first (claude inside it writes to the old tree)"
+fi
+
+if [ -z "$yes" ]; then
+  cat >&2 <<EOF
+claude-migrate-accounts: will copy account '$acct' + shared/ ($(du -sh "$root/shared" | cut -f1)) into $dst.
+  existing $dst and ~/.claude.json are renamed to *.pre-accounts-<time>;
+  $root itself is left untouched (rollback).
+Repeat with --yes to do it.
+EOF
+  exit 1
+fi
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+[ ! -e "$dst" ] || mv "$dst" "$dst.pre-accounts-$stamp"
+[ ! -e "$HOME/.claude.json" ] || mv "$HOME/.claude.json" "$HOME/.claude.json.pre-accounts-$stamp"
+
+mkdir -m 700 "$dst"
+cp -a "$src/." "$dst/"
+for link in "$dst"/* "$dst"/.[!.]*; do
+  [ -L "$link" ] || continue
+  target="$(readlink "$link")"
+  case "$target" in
+    ../shared/*)
+      rm "$link"
+      cp -a "$root/shared/${target#../shared/}" "$link"
+      ;;
+  esac
+done
+# Временные файлы от прерванной атомарной записи claude/claude-use.
+rm -f "$dst"/*.tmp.* "$dst"/.*.tmp.* 2>/dev/null || true
+
+echo "claude-migrate-accounts: done, $dst is now the '$acct' account with all sessions."
+echo "  check: claude   (should not ask to log in; claude --continue sees old sessions)"
+echo "  then, when happy:"
+echo "    rm -rf $root ${XDG_CONFIG_HOME:-$HOME/.config}/claude-accounts $dst.pre-accounts-$stamp $HOME/.claude.json.pre-accounts-$stamp"

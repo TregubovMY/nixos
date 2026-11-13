@@ -60,7 +60,7 @@ modules/
     networking.nix
     users.nix
     packages/
-      claude-accounts.nix     # обёртка claude + claude-use (аккаунты), kandev.nix, dsh-setup.nix — см. п.9
+      claude-code.nix         # обёртка claude + claude-sync (базовые настройки), kandev.nix, dsh-setup.nix — см. п.9
   home/
     hyprland/                 # конфиги Hyprland, hyprlock, hypridle, hyprpaper
     waybar-or-quickshell/
@@ -70,7 +70,7 @@ modules/
     shell.nix                 # zsh/bash, алиасы, git config
 Makefile                      # check, check-full, dry, vm, disko-test, test
 bin/
-  agent-vm                     # управление microVM агентов (см. п.9); ai, claude-use
+  agent-vm                     # управление microVM агентов (см. п.9); ai, claude-sync
 CLAUDE.md                     # инструкции для агента
 README.md                     # вход для человека; шпаргалка по агентам — docs/AGENT-VM.md
 ```
@@ -834,6 +834,12 @@ podman run --rm -d --init --userns=keep-id \
   риском, что и `agent-mise` (9.6).
 
 ### 9.8 Аккаунты Claude и общие сессии
+
+> **2026-11-12: аккаунты убраны** по решению пользователя (почти не
+> использовались) — код в ветке `claude-accounts`. Сейчас один
+> `~/.claude` (`CLAUDE_CONFIG_DIR` задаёт обёртка из `claude-code.nix`),
+> он же монтируется в agent-vm; базовые настройки и MCP вливает `claude-sync`.
+> Ниже — описание того, как было, для ветки.
 
 Задача: две подписки (рабочая, личная); когда на одной кончаются лимиты —
 переключиться одной командой, не разлогиниваясь, и продолжить ту же беседу;

@@ -22,7 +22,6 @@
       { path = "/home/max/code/sfedu"; }
       { path = "/home/max/code/work/rnds"; }
     ];
-    claudeAccounts = [ "personal" "work" ];
     # kandev кладёт сюда worktree'ы своих задач, чтобы они были видны на хосте
     # (внутри монтирования на запись ~/code/work/rnds; сама по себе не
     # репозиторий git).

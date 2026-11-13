@@ -207,8 +207,9 @@
           '';
         };
 
-        # Дёшево (секунды, без VM): shellcheck каждого скрипта в bin/ и тест
-        # bin/ai с подставными заглушками (tests/ai-test.sh). Подходит после
+        # Дёшево (секунды, без VM): shellcheck каждого скрипта в bin/ и тесты
+        # bin/ai и bin/claude-sync с подставными заглушками (tests/ai-test.sh;
+        # jq нужен claude-sync). Подходит после
         # каждой правки: `nix build .#checks.x86_64-linux.scripts` или
         # `make test`.
         # (Раньше называлась agent-sandbox-cli; песочница и её тесты
@@ -216,7 +217,7 @@
         scripts =
           pkgs.runCommand "scripts-check"
             {
-              nativeBuildInputs = with pkgs; [ bash coreutils gnugrep shellcheck ];
+              nativeBuildInputs = with pkgs; [ bash coreutils gnugrep shellcheck jq ];
             }
             ''
               cp -r ${./bin} bin

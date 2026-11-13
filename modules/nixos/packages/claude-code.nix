@@ -1,27 +1,29 @@
-# Обёртка `claude` + `claude-use`: несколько аккаунтов Claude, переключаемых
-# одной командой (дизайн и раскладка файлов: заголовок bin/claude-use).
+# Обёртка `claude`: всегда CLAUDE_CONFIG_DIR=~/.claude, перед каждым запуском
+# вливает базовые настройки и MCP (bin/claude-sync), затем запускает
+# самообновляемую npm-установку Claude Code, а если её нет -- пакет Nix.
 #
 # Обёртка ЗАМЕНЯЕТ обычный claude-code в PATH, а не стоит рядом с ним: каждый
 # запускатель (шелл, бинд Hyprland, IDE, оркестратор внутри agent-vm) должен
-# выбирать аккаунт одним и тем же способом, а алиас шелла покрыл бы только
-# интерактивный zsh. Она лишь экспортирует CLAUDE_CONFIG_DIR и делает exec
-# настоящего бинаря -- никакое поведение самого claude-code не меняется.
-# claude-code берётся из аргумента `claudeCode`, чтобы VM и хост оборачивали
-# один и тот же store-путь.
+# получать одни и те же базовые настройки, а алиас шелла покрыл бы только
+# интерактивный zsh. claude-code берётся из аргумента `claudeCode`, чтобы VM и
+# хост оборачивали один и тот же store-путь.
+#
+# До 2026-11-12 здесь было переключение нескольких аккаунтов (claude-use,
+# правила путь->аккаунт); убрано по решению пользователя, код -- в ветке
+# `claude-accounts`.
 { pkgs, claudeCode ? pkgs.claude-code }:
 let
-  # Общие настройки для КАЖДОГО аккаунта, и хоста, и VM: вливаются в
-  # settings.json каждого аккаунта перед каждым запуском (claude-use sync;
-  # эти ключи побеждают, остальные ключи аккаунта остаются). Декларативно
-  # намеренно: одно место в git вместо ручной правки settings.json по
-  # каждому аккаунту.
+  # Общие настройки и для хоста, и для VM: вливаются в ~/.claude/settings.json
+  # перед каждым запуском (claude-sync; эти ключи побеждают, остальные ключи
+  # файла остаются). Декларативно намеренно: одно место в git вместо ручной
+  # правки settings.json.
   # - attribution: пустые строки убирают трейлер "Co-Authored-By: Claude" и
   #   подпись в PR; никакого URL сессии в коммитах (запрошено 2026-10-20).
   # - model: Sonnet 5.5 по умолчанию.
   # - permissions.defaultMode "auto": режим auto (классификатор одобряет
   #   рутинные действия, спрашивает о рискованных) вместо запроса по каждому.
-  # Браузер для агента (playwright MCP), регистрируется в каждом аккаунте
-  # через claude-use sync (CLAUDE_BASE_MCP). Одинаково на хосте и в VM:
+  # Браузер для агента (playwright MCP), регистрируется в ~/.claude/.claude.json
+  # через claude-sync (CLAUDE_BASE_MCP). Одинаково на хосте и в VM:
   # - Chromium из nixpkgs (сборка, совместимая с NixOS), а не собственная
   #   загрузка Playwright;
   # - headless, если нет сессии Wayland (Hyprland хоста) -> видимое окно;
@@ -102,7 +104,7 @@ let
       "Bash(cat ~/.config/agent-secrets:*)" "Bash(less ~/.config/agent-secrets:*)"
       "Bash(head ~/.config/agent-secrets:*)" "Bash(tail ~/.config/agent-secrets:*)"
       "Bash(grep:*agent-secrets*)" "Bash(cp ~/.config/agent-secrets:*)"
-      "Edit(~/.local/share/claude-accounts/*/.credentials.json)"
+      "Edit(~/.claude/.credentials.json)"
       "Bash(git config --global:*)"
       "Bash(sudo:*)" "Bash(nixos-rebuild:*)"
       "Bash(rm -rf /:*)" "Bash(rm -rf ~:*)" "Bash(rm -rf $HOME:*)" "Bash(chmod -R 777:*)"
@@ -129,8 +131,8 @@ let
     # deny = то, чего агент не должен делать никогда; ask = публикация и
     # разрушающие/контейнерные команды, только после подтверждения
     # пользователем.
-    # Массивы заменяются, а не сливаются, claude-use sync: этот список
-    # побеждает собственные permissions.allow/deny аккаунта.
+    # Массивы заменяются, а не сливаются, claude-sync: этот список
+    # побеждает собственные permissions.allow/deny из settings.json.
     inherit permissions;
     # Диета токенов (2026-10-20, анализ транскриптов сессий): окно в 1M
     # означает, что автосжатие срабатывает только около 967K, поэтому сессии
@@ -166,17 +168,17 @@ let
     };
   });
 in
-pkgs.runCommand "claude-accounts" { passthru = { inherit permissions; playwrightMcp = "${playwrightMcp}"; }; } ''
+pkgs.runCommand "claude-code-wrapped" { passthru = { inherit permissions; playwrightMcp = "${playwrightMcp}"; }; } ''
   mkdir -p $out/bin
-  install -m755 ${../../../bin/claude-use} $out/bin/claude-use
+  install -m755 ${../../../bin/claude-sync} $out/bin/claude-sync
   install -m755 ${../../../bin/ai} $out/bin/ai
   patchShebangs $out/bin
 
   cat > $out/bin/claude <<'EOF'
   #!${pkgs.bash}/bin/bash
-  CLAUDE_CONFIG_DIR="$(@out@/bin/claude-use dir)" || exit 1
-  export CLAUDE_CONFIG_DIR
-  CLAUDE_BASE_SETTINGS=@base@ CLAUDE_BASE_MCP=@mcp@ PATH=@jq@/bin:$PATH @out@/bin/claude-use sync "$CLAUDE_CONFIG_DIR" || true
+  # Уважает уже заданный CLAUDE_CONFIG_DIR (ручное переопределение), иначе ~/.claude.
+  export CLAUDE_CONFIG_DIR="''${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  CLAUDE_BASE_SETTINGS=@base@ CLAUDE_BASE_MCP=@mcp@ PATH=@jq@/bin:$PATH @out@/bin/claude-sync "$CLAUDE_CONFIG_DIR" || true
   # Установка npm ($NPM_CONFIG_PREFIX или ~/.npm-global, доступна на запись ->
   # Claude Code обновляется сам) побеждает неизменяемый бинарь из store Nix;
   # если её нет -- берётся бинарь Nix.

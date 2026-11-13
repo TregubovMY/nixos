@@ -157,7 +157,7 @@ in
   # Claude Code из npm (2026-10-21): пакет Nix неизменяем и отстаёт от npm
   # (2.1.300 против 2.1.306), тогда как установка npm в доступный на запись
   # префикс обновляется сама (autoUpdatesChannel=latest, modules/nixos/packages/
-  # claude-accounts.nix). Обёртка `claude` предпочитает ~/.npm-global/bin/claude
+  # claude-code.nix). Обёртка `claude` предпочитает ~/.npm-global/bin/claude
   # и откатывается к пакету Nix, поэтому сбой здесь лишь оставляет более
   # старую версию. Node берётся из mise (bootstrap выше), npm -- через
   # `mise exec`. Идемпотентно: пропускается, когда уже установлено --

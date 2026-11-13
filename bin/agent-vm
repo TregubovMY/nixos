@@ -9,11 +9,9 @@
 #
 #   agent-vm up                      запустить VM, записать идентичность git, дождаться ssh, напечатать URL
 #   agent-vm down                    остановить её (диски остаются)
-#   agent-vm claude [--account A] [аргументы claude...]
+#   agent-vm claude [аргументы claude...]
 #                                    claude-code в VM, в папке, где вы находитесь
 #   agent-vm shell [команда...]      оболочка (или команда) в VM, в папке, где вы находитесь
-#   agent-vm account [ИМЯ | --auto]  показать / задать аккаунт, который VM использует по умолчанию
-#                                    (--auto: обратно к правилам по пути, ~/.config/claude-accounts/rules)
 #   agent-vm forward ПОРТ...         открыть 127.0.0.1:ПОРТ на хосте -> ПОРТ в VM (ssh -L, в фоне;
 #                                    5432 = её Postgres, 6379 = её Redis)
 #   agent-vm docker-load ОБРАЗ...    скопировать образы из podman/docker хоста в Docker VM;
@@ -35,7 +33,6 @@ ports=${AGENT_VM_PORTS:-}
 mounts=${AGENT_VM_MOUNTS:-}
 docker_images=${AGENT_VM_DOCKER_IMAGES:-}
 unit=microvm@agent.service
-account_file="${XDG_CONFIG_HOME:-$HOME/.config}/agent-vm/account"
 
 die() { echo "agent-vm: $*" >&2; exit 1; }
 
@@ -195,10 +192,6 @@ docker_load() {
   [ "$failed" = 0 ]
 }
 
-# Аккаунт, который VM использует, когда не запрошено ничего более конкретного.
-# Пустой файл / отсутствие файла = правила по пути из ~/.config/claude-accounts/rules.
-default_account() { if [ -s "$account_file" ]; then cat "$account_file"; fi; }
-
 cmd=${1:-}
 case "$cmd" in
   up)
@@ -223,11 +216,6 @@ case "$cmd" in
     ;;
   claude | shell)
     shift
-    account=""
-    if [ "$cmd" = claude ] && [ "${1:-}" = --account ]; then
-      [ "$#" -ge 2 ] || die "--account needs a name"
-      account="$2"; shift 2
-    fi
     cwd="$(pwd -P)"
     if covered "$cwd"; then
       workdir="$cwd"
@@ -239,12 +227,7 @@ case "$cmd" in
     # (PATH с обёрткой впереди, shims mise, npm-global, доверие mise)
     # подгружается здесь -- тем же файлом, что используют login-оболочки и
     # kandev (agent-vm.nix, /etc/agent-vm/env.sh).
-    env_part=""
-    # += : простое = здесь однажды теряло более раннюю часть (ревью 2026-11-02).
-    [ -z "$account" ] || env_part+="CLAUDE_ACCOUNT=$(printf '%q' "$account") "
-    def="$(default_account)"
-    [ -z "$def" ] || env_part+="CLAUDE_ACCOUNT_DEFAULT=$(printf '%q' "$def") "
-    prefix="cd $(printf '%q' "$workdir") && . /etc/agent-vm/env.sh && exec env ${env_part}"
+    prefix="cd $(printf '%q' "$workdir") && . /etc/agent-vm/env.sh && exec "
     if [ "$cmd" = claude ]; then
       remote="${prefix}claude $(quote_args "$@")"
     elif [ "$#" -gt 0 ]; then
@@ -253,24 +236,6 @@ case "$cmd" in
       remote="${prefix}bash -l"
     fi
     exec ssh -t "${ssh_opts[@]}" "$vm_user@$guest_ip" "$remote"
-    ;;
-  account)
-    case "${2:-}" in
-      "")
-        a="$(default_account)"
-        if [ -n "$a" ]; then echo "default account in the VM: $a (agent-vm account --auto to go back to path rules)"
-        else echo "default account in the VM: by path rules (~/.config/claude-accounts/rules)"; fi
-        ;;
-      --auto)
-        rm -f "$account_file"; echo "back to path rules"
-        ;;
-      *)
-        case "$2" in *[!a-z0-9_-]* | [_-]*) die "bad account name: $2" ;; esac
-        mkdir -p "$(dirname "$account_file")"
-        printf '%s\n' "$2" >"$account_file"
-        echo "the VM uses account $2 by default (an account must be listed in agentVm.claudeAccounts)"
-        ;;
-    esac
     ;;
   forward)
     shift
@@ -345,7 +310,7 @@ if psql -Atc 'select 1' postgres >/dev/null 2>&1; then echo "ok    postgres answ
 if [ "$(redis-cli ping 2>/dev/null)" = PONG ]; then echo "ok    redis answers"; else echo "FAIL  redis"; fail=1; fi
 # Идентичность и сессии: идентичность git дошла, а общее дерево Claude смонтировано.
 if git config --get user.email >/dev/null; then echo "ok    git identity: $(git config --get user.email)"; else echo "FAIL  no git identity (agent-vm up writes it)"; fail=1; fi
-if [ -d "$HOME/.local/share/claude-accounts/shared/projects" ]; then echo "ok    claude sessions tree mounted"; else echo "FAIL  claude-accounts/shared/projects missing"; fail=1; fi
+if mountpoint -q "$HOME/.claude"; then echo "ok    ~/.claude mounted"; else echo "FAIL  ~/.claude is not mounted"; fail=1; fi
 exit $fail
 EOF
     ;;
