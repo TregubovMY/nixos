@@ -40,6 +40,21 @@
   # выдал бы реальный адрес.
   networking.enableIPv6 = false;
 
+  # mDNS/LLMNR выключены глобально (2026-11-11). Пока VPN не поднят, `.local`
+  # (signer.sentinel.rnds.local и т.п.) перехватывал mDNS: systemd-resolved
+  # шлёт имена `*.local` только в mDNS и не отправляет их на обычный DNS, если
+  # нет routing-домена `~local`. В итоге `curl` по системному резолверу давал
+  # "Resolving timed out", а браузер работал -- у него `socks_remote_dns`,
+  # то есть имя резолвит сама прокси Throne. Без mDNS `.local` идёт обычным
+  # путём (default-route DNS Throne, как и всё прочее), проверено живьём.
+  # Заодно mDNS/LLMNR не светят имя хоста в локальной сети -- это в духе
+  # правдоподобности прокси. Цена: не работают имена вида `printer.local` из
+  # mDNS; если понадобятся -- включать точечно на линке (`resolvectl mdns`).
+  services.resolved.settings.Resolve = {
+    MulticastDNS = "no";
+    LLMNR = "no";
+  };
+
   networking.networkmanager.dispatcherScripts = [{
     type = "basic";
     source = pkgs.writeShellScript "work-vpn-dns" ''
