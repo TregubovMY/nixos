@@ -290,7 +290,18 @@ in
       default = 40 * 1024;
       description = "Size of the sparse image under /var/lib/docker in the guest.";
     };
-    homeDiskMiB = lib.mkOption { type = lib.types.int; default = 20 * 1024; };
+    homeDiskMiB = lib.mkOption {
+      type = lib.types.int;
+      # 20 -> 30 ГБ (2026-11-13): home.img заполнился целиком (кэши npm/npx
+      # ~7.7 ГБ, go-build 3.4 ГБ, mise 5.2 ГБ), `npm install -g` оборвался на
+      # ENOSPC и испортил установки claude/opencode в ~/.npm-global.
+      default = 30 * 1024;
+      description = ''
+        Size of the sparse image mounted as the guest home. Only grows: an
+        existing image is extended before the VM starts and the guest grows
+        the filesystem on mount; shrinking needs a new image.
+      '';
+    };
     dockerImages = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -694,6 +705,14 @@ in
             { image = "redis.img"; mountPoint = "/var/lib/redis-agent"; size = 2048; }
           ];
         };
+
+        # Рост дисков после увеличения homeDiskMiB/dockerDiskMiB: microvm.nix
+        # создаёт образ только если его нет (lib/volumes.nix), существующий не
+        # трогает. Файл дорастает на хосте (ExecStartPre у microvm@agent ниже),
+        # а ext4 растягивает systemd-growfs при монтировании (x-systemd.growfs;
+        # онлайн-рост ext4 безопасен).
+        fileSystems.${home}.autoResize = true;
+        fileSystems."/var/lib/docker".autoResize = true;
 
         # Статический адрес, без шлюза, без DNS-сервера: единственное, что
         # достижимо за пределами этого хоста, -- прокси. IPv6 выключен (прокси
@@ -1275,6 +1294,20 @@ in
       "microvm@agent".overrideStrategy = "asDropin";
       "microvm@agent".requires = [ "agent-vm-ssh-key.service" ];
       "microvm@agent".after = [ "agent-vm-ssh-key.service" "agent-vm-proxy.service" ];
+      # Увеличить образы до размера из конфигурации (см. autoResize в госте).
+      # `truncate -s '>N'` только увеличивает файл (разреженно, места на диске
+      # хоста не занимает), уменьшить не может -- данные не теряются. "+" --
+      # от root: образы созданы юнитом microvm.
+      "microvm@agent".serviceConfig.ExecStartPre = [
+        ("+" + pkgs.writeShellScript "agent-vm-grow-images" ''
+          cd /var/lib/microvms/agent || exit 0
+          for spec in home.img:${toString cfg.homeDiskMiB} docker.img:${toString cfg.dockerDiskMiB}; do
+            img=''${spec%%:*}
+            [ -e "$img" ] && ${pkgs.coreutils}/bin/truncate -s ">''${spec#*:}M" "$img"
+          done
+          exit 0
+        '')
+      ];
     };
   } ]);
 }

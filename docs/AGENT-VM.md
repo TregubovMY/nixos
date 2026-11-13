@@ -232,3 +232,14 @@ Claude Code и opencode (`opencode-ai`) ставит сервис `agent-npm-ins
 Правка доходит до VM после `switch` и `agent-vm down && up`. Токен шлюза — из
 `~/.config/agent-secrets` (смонтирован только на чтение).
 
+## Диск home в VM
+
+`home.img` — 30 ГБ (`agentVm.homeDiskMiB`, было 20; заполнился 2026-11-13:
+кэши npm/npx, go-build, mise). Увеличить — поднять опцию, `switch`, затем
+`agent-vm down && up`: образ дорастает на хосте перед стартом, а ext4 гость
+растягивает при монтировании (`x-systemd.growfs`). Уменьшить так нельзя (нужен
+новый образ). Место на диске хоста занимает только реально записанное. Если
+место кончилось: `df -h ~` в VM, безопасно чистятся `npm cache clean --force`
+и `rm -rf ~/.cache/go-build`. Оборванный ENOSPC `npm install -g` может
+оставить ссылки в `~/.npm-global/bin` переименованными в `.claude-XXXX` /
+`.opencode-XXXX` — лечится `npm install -g --force @anthropic-ai/claude-code @opencode/cli`.
