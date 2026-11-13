@@ -57,10 +57,23 @@
       bindkey '^[[27;5;127~' backward-kill-word
       bindkey '^[[3;5~' kill-word
 
+      # Дополнение по куску имени (2026-11-13): `git checkout 1313<Tab>` ->
+      # feature/SENTINEL-1313. По умолчанию zsh ищет только по НАЧАЛУ имени и
+      # с учётом регистра. matcher-list пробуется слева направо, следующий --
+      # только если предыдущий ничего не нашёл, так что обычное дополнение
+      # по началу не меняется:
+      #   "" (пустой)              -- точное совпадение начала (как было);
+      #   m:{a-zA-Z}={A-Za-z}       -- без учёта регистра (sentinel -> SENTINEL);
+      #   r:|[._/-]=* r:|=*         -- по частям через разделители (f/S-13);
+      #   l:|=* r:|=*               -- подстрока в любом месте (1313).
+      # Проверено в zpty: `git checkout 1313` + Tab переключает на ветку.
+      # Справка: zshcompsys, "Completion Matching Control".
+      zstyle ':completion:*' matcher-list "" 'm:{a-zA-Z}={A-Za-z}' 'r:|[._/-]=* r:|=*' 'l:|=* r:|=*'
+
     '';
     shellAliases = {
       # Та же причина, что и в bin/ai: интерактивный `claude` должен быть
-      # обёрткой аккаунтов, даже если каталог node у mise (первый в PATH)
+      # обёрткой (packages/claude-code.nix), даже если каталог node у mise (первый в PATH)
       # содержит собственную копию.
       claude = "/run/current-system/sw/bin/claude";
       # ai (bin/ai): claude на хосте; `aiv` то же самое в VM агентов
