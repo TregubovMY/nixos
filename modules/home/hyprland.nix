@@ -314,6 +314,20 @@
     XDG_SCREENSHOTS_DIR="$HOME/Pictures/Screenshots"
   '';
   # swappy читает собственный конфиг и без save_dir сохраняет в $HOME.
+  # Bitwarden не появлялся в трее, хотя «Enable tray icon» включён
+  # (2026-11-13): его XDG-автозапуск (UWSM превращает его в юнит
+  # app-bitwarden@autostart.service) стартовал в 11:45:18, а
+  # StatusNotifierWatcher -- служба трея внутри quickshell DMS -- в 11:45:19.
+  # Electron регистрирует значок один раз при старте и не повторяет попытку,
+  # так что значок терялся. Drop-in к сгенерированному юниту: перед стартом
+  # ждать появления org.kde.StatusNotifierWatcher на шине (до 30 с; не
+  # дождались -- всё равно запуск, как раньше). Сам .desktop пишет Bitwarden
+  # («Start automatically on login»), его не трогаем.
+  xdg.configFile."systemd/user/app-bitwarden@autostart.service.d/wait-tray.conf".text = ''
+    [Service]
+    ExecStartPre=${pkgs.bash}/bin/bash -c 'for _ in $(seq 30); do ${pkgs.systemd}/bin/busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && exit 0; sleep 1; done; exit 0'
+  '';
+
   xdg.configFile."swappy/config".text = ''
     [Default]
     save_dir=${config.home.homeDirectory}/Pictures/Screenshots
@@ -508,6 +522,7 @@
         -e '/-- NIXOS-MANAGED INPUT BLOCK START/,/-- NIXOS-MANAGED INPUT BLOCK END/d' \
         -e '/-- NIXOS-MANAGED AUTOSTART BLOCK START/,/-- NIXOS-MANAGED AUTOSTART BLOCK END/d' \
         -e '/-- NIXOS-MANAGED CURSOR BLOCK START/,/-- NIXOS-MANAGED CURSOR BLOCK END/d' \
+        -e '/-- NIXOS-MANAGED WINDOWRULES START/,/-- NIXOS-MANAGED WINDOWRULES END/d' \
         "$HYPR_CONF" | ${pkgs.gnused}/bin/sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$TMP"
       cat >> "$TMP" <<'HYPRLUA'
 
@@ -620,6 +635,21 @@ hl.on("hyprland.start", function()
   hl.exec_cmd("hyprctl setcursor ${config.home.pointerCursor.name} ${toString config.home.pointerCursor.size}")
 end)
 -- NIXOS-MANAGED CURSOR BLOCK END
+
+-- NIXOS-MANAGED WINDOWRULES START -- managed by home-manager activation
+-- (modules/home/hyprland.nix); не правьте между START/END руками.
+-- «Картинка в картинке» (2026-11-13: «открывается отдельным окном, а не
+-- поверх»): правило из шаблона DMS выше делает его только float и только
+-- для заголовка на английском у Firefox. pin -- окно на всех рабочих столах
+-- поверх остальных; заголовок -- варианты Firefox (en/ru) и Chromium.
+-- Правила складываются, так что float из шаблона не мешает. Проверено:
+-- hyprctl reload без configerrors.
+hl.window_rule({
+	match = { title = "^(Picture-in-Picture|Picture in picture|Картинка в картинке)$" },
+	float = true,
+	pin = true,
+})
+-- NIXOS-MANAGED WINDOWRULES END
 HYPRLUA
       mv -f "$TMP" "$HYPR_CONF"
     fi

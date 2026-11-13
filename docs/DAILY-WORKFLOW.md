@@ -305,6 +305,19 @@ Timeline). Данные локальные: `~/.local/share/activitywatch`. Не
 
 ## FAQ
 
+**«Картинка в картинке» (Firefox/Chrome) открывается обычным окном, не поверх.**
+Правило окна в `modules/home/hyprland.nix` (блок `NIXOS-MANAGED WINDOWRULES`):
+плавающее и закреплённое (`pin`) поверх всех рабочих столов, заголовок —
+английский и русский вариант Firefox и вариант Chromium. Применяется после
+`switch` (или `hyprctl reload`).
+
+**Bitwarden запущен, а значка в трее нет** (при включённом «Enable tray icon»).
+Гонка при входе: Bitwarden стартовал на секунду раньше службы трея DMS
+(StatusNotifierWatcher) и второй раз значок не регистрирует. Исправлено
+ожиданием службы трея перед автозапуском (`modules/home/hyprland.nix`,
+drop-in к `app-bitwarden@autostart.service`). Сразу, без перезахода — закрыть
+Bitwarden (File → Quit) и запустить снова.
+
 **Дополнение ветки по номеру: `git checkout 1313<Tab>` → `feature/SENTINEL-1313`.**
 Работает (`zstyle ':completion:*' matcher-list` в `modules/home/shell.nix`):
 если по началу имени ничего не нашлось, zsh пробует без учёта регистра, по
