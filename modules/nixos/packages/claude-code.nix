@@ -1,6 +1,6 @@
 # Обёртка `claude`: всегда CLAUDE_CONFIG_DIR=~/.claude, перед каждым запуском
 # вливает базовые настройки и MCP (bin/claude-sync), затем запускает
-# самообновляемую npm-установку Claude Code, а если её нет -- пакет Nix.
+# npm-установку Claude Code (обновляется руками: make agents-update), а если её нет -- пакет Nix.
 #
 # Обёртка ЗАМЕНЯЕТ обычный claude-code в PATH, а не стоит рядом с ним: каждый
 # запускатель (шелл, бинд Hyprland, IDE, оркестратор внутри agent-vm) должен
@@ -118,11 +118,15 @@ let
       sessionUrl = false;
     };
     model = "claude-sonnet-5-5";
-    # Самообновляющаяся установка npm (хостовый ~/.npm-global, VM) следует
-    # каналу latest (выбран 2026-10-21 вместо "stable", который отстаёт
-    # примерно на неделю).
-    autoUpdatesChannel = "latest";
-    # Разрешения (2026-10-21). На хосте это единственная линия защиты; в VM
+    # Автообновление ВЫКЛЮЧЕНО (2026-11-13, решение пользователя: «сам
+    # обновлю»): установка npm в ~/.npm-global больше не обновляет себя в фоне
+    # (DISABLE_AUTOUPDATER ниже, в env). Обновить руками:
+    #   хост: make agents-update      VM: agent-vm update
+    # Разрешения (2026-10-21). На хосте это защита от случайностей, а НЕ
+    # граница (ревью 2026-11-13): deny на чтение ~/.ssh обходится одной строкой
+    # на python/node, которые в allow. Настоящая граница на хосте -- песочница
+    # Bash (sandbox в modules/nixos/claude-managed.nix), а для недоверенного --
+    # VM (`ai --vm`). В VM
     # агентов их заменяют её собственные managed settings (agent-vm.nix).
     # Действуют в КАЖДОМ режиме, включая bypass (deny всегда побеждает).
     # allow = только универсальные локальные операции git (команды только
@@ -145,6 +149,7 @@ let
     # здесь
     # (https://code.claude.com/docs/en/model-config.md#set-the-auto-compact-window).
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "500000";
+    env.DISABLE_AUTOUPDATER = "1";
     syncClaudeAiSkills = false;
     disableClaudeAiConnectors = true;
     enableArtifact = false;
@@ -180,7 +185,7 @@ pkgs.runCommand "claude-code-wrapped" { passthru = { inherit permissions; playwr
   export CLAUDE_CONFIG_DIR="''${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   CLAUDE_BASE_SETTINGS=@base@ CLAUDE_BASE_MCP=@mcp@ PATH=@jq@/bin:$PATH @out@/bin/claude-sync "$CLAUDE_CONFIG_DIR" || true
   # Установка npm ($NPM_CONFIG_PREFIX или ~/.npm-global, доступна на запись ->
-  # Claude Code обновляется сам) побеждает неизменяемый бинарь из store Nix;
+  # обновление -- make agents-update / agent-vm update) побеждает неизменяемый бинарь из store Nix;
   # если её нет -- берётся бинарь Nix.
   npm_claude="''${NPM_CONFIG_PREFIX:-$HOME/.npm-global}/bin/claude"
   if [ -x "$npm_claude" ]; then exec "$npm_claude" "$@"; fi

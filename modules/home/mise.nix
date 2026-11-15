@@ -156,12 +156,13 @@ in
 
   # Claude Code из npm (2026-10-21): пакет Nix неизменяем и отстаёт от npm
   # (2.1.300 против 2.1.306), тогда как установка npm в доступный на запись
-  # префикс обновляется сама (autoUpdatesChannel=latest, modules/nixos/packages/
+  # префикс обновляется одной командой (`make agents-update`; автообновление
+  # выключено 2026-11-13 -- DISABLE_AUTOUPDATER в modules/nixos/packages/
   # claude-code.nix). Обёртка `claude` предпочитает ~/.npm-global/bin/claude
   # и откатывается к пакету Nix, поэтому сбой здесь лишь оставляет более
   # старую версию. Node берётся из mise (bootstrap выше), npm -- через
   # `mise exec`. Идемпотентно: пропускается, когда уже установлено --
-  # обновления дальше -- забота самого Claude Code. Никогда не валит switch
+  # обновления дальше -- только руками (make agents-update). Никогда не валит switch
   # (нет сети, mise недоступен).
   home.activation.claudeCodeNpm = lib.hm.dag.entryAfter [ "miseGlobalTools" ] ''
     if [ ! -x "$HOME/.npm-global/bin/claude" ]; then
@@ -193,7 +194,7 @@ in
     # (`opencode models`, проба kandev) обрываются раньше, и установка
     # начинается заново -- в agent-vm она так ни разу и не завершилась
     # ("failed to refresh opencode model" в kandev). opencode.json ссылается на
-    # каталог пакета через file:///home/max/... (`~` там не раскрывается).
+    # каталог пакета через file://<домашний каталог>/... (`~` там не раскрывается).
     if [ ! -d "$HOME/.npm-global/lib/node_modules/opencode-plugin-litellm" ]; then
       run ${pkgs.mise}/bin/mise exec node@lts -- \
         npm install -g --prefix "$HOME/.npm-global" opencode-plugin-litellm \
