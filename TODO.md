@@ -62,6 +62,21 @@
 - [ ] Бэкап локальных спек `--team` (`openspec/` не в git проекта): отдельный
       приватный git или ничего (ADR 0003 шаблона).
 
+## После `make switch` (правки 2026-11-13, подробно — docs/REQUESTS.md)
+
+- [ ] До switch: если нужны базы VM — `agent-vm shell pg_dumpall > ~/vm-pg.sql`.
+- [ ] `make switch HOST=demiurge`, `agent-vm down && agent-vm up`, `agent-vm test`.
+- [ ] В VM: `agent-vm claude` → `/login` (у VM теперь свой логин).
+- [ ] Терминал VM в браузере спрашивает пароль (`agent-vm urls`); kandev открывается.
+- [ ] Экран входа: второй монитор повёрнут, курсор как в сессии.
+- [ ] Песочница Claude на хосте: `/sandbox` показывает «включена»; `nix flake check`,
+      `npm install`, `git push` работают.
+- [ ] docker-compose проекта работает через rootless-сокет (`echo $DOCKER_HOST`).
+- [ ] opencode в kandev видит скилы; `aiov` без аргументов запускается.
+- [ ] Обновить nixpkgs (`nix flake update nixpkgs`, отдельным коммитом) — пин от 2026-10-15.
+- [ ] Положить `~/.config/nixos-local/` в Bitwarden; удалить `~/.local/share/claude-accounts`,
+      когда старая сессия Claude закрыта.
+
 ## Отложено
 
 - Удалённый доступ (`remote-access.nix`): на железе не проверены
