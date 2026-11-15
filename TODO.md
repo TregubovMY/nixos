@@ -65,7 +65,7 @@
 ## После `make switch` (правки 2026-11-13, подробно — docs/REQUESTS.md)
 
 - [ ] До switch: если нужны базы VM — `agent-vm shell pg_dumpall > ~/vm-pg.sql`.
-- [ ] `make switch HOST=demiurge`, `agent-vm down && agent-vm up`, `agent-vm test`.
+- [x] `make switch HOST=demiurge`, `agent-vm down && agent-vm up`, `agent-vm test` (2026-11-15: всё ok).
 - [ ] В VM: `agent-vm claude` → `/login` (у VM теперь свой логин).
 - [ ] Терминал VM в браузере спрашивает пароль (`agent-vm urls`); kandev открывается.
 - [ ] Экран входа: второй монитор повёрнут, курсор как в сессии.
