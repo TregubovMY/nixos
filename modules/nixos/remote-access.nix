@@ -153,6 +153,13 @@ in
   };
 
   config = {
+    # Правила ниже -- сырой iptables в extraCommands; на бэкенде nftables они
+    # молча не применились бы (ревью 2026-11-13).
+    assertions = [{
+      assertion = !config.networking.nftables.enable;
+      message = "remote-access.nix writes raw iptables rules (networking.firewall.extraCommands); port them before enabling networking.nftables.";
+    }];
+
     services.openssh = {
       enable = true;
       # Порты открываем сами ниже (с ограничением по источнику).
@@ -164,7 +171,7 @@ in
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;
         PermitRootLogin = "no";
-        AllowUsers = [ "max" ];
+        AllowUsers = [ config.mainUser ];
         MaxAuthTries = 3;
         LoginGraceTime = 20;
       };
@@ -190,7 +197,12 @@ in
         # Контейнеры песочницы агентов (podman) ходят через интерфейсы
         # podman*: в 10.0.0.0/8 они тоже попадают, а агенту ходить на ssh/
         # vnc хоста незачем — режем до разрешающих правил.
-        (map (p: "iptables -A nixos-fw -i podman+ -p ${p.proto} --dport ${toString p.port} -j nixos-fw-refuse") openPorts)
+        # virbr+ (ревью 2026-11-13): то же для гостей libvirt -- их сеть
+        # 192.168.122.0/24 попадает в 192.168.0.0/16, и репетиционная VM
+        # доставала бы до ssh/vnc хоста.
+        (lib.concatMap (iface:
+          map (p: "iptables -A nixos-fw -i ${iface} -p ${p.proto} --dport ${toString p.port} -j nixos-fw-refuse") openPorts
+        ) [ "podman+" "virbr+" ])
         ++ lib.concatMap (r:
           map (p: "iptables -A nixos-fw -s ${r} -p ${p.proto} --dport ${toString p.port} -j nixos-fw-accept") openPorts
         ) lanRanges
