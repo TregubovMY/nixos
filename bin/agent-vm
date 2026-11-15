@@ -5,7 +5,8 @@
 # ОДНА VM. То, что она видит на хосте, -- это список `agentVm.mounts` в
 # конфиге хоста, смонтированный по ТЕМ ЖЕ путям, так что команда, запущенная
 # в папке проекта на хосте, выполняется в той же папке в VM, а сессии
-# claude-code одинаковы с обеих сторон (он привязывает их к рабочему каталогу).
+# claude-code одинаковы с обеих сторон (он привязывает их к рабочему каталогу;
+# общий с хостом только ~/.claude/projects, логин и настройки у VM свои).
 #
 #   agent-vm up                      запустить VM, записать идентичность git, дождаться ssh, напечатать URL
 #   agent-vm down                    остановить её (диски остаются)
@@ -19,6 +20,8 @@
 #                                    ОБРАЗ может быть маской (`registry/team/*`), без тега = все теги
 #   agent-vm docker-load --all       каждый образ хоста с тегом
 #   agent-vm docker-load             список agentVm.dockerImages (его же выполняет `up`)
+#   agent-vm update                  обновить агентов из npm в VM (claude, opencode, плагин);
+#                                    автообновления нет -- только эта команда
 #   agent-vm status | urls | test | reset
 #   agent-vm mounts                  что смонтировано (путь на хосте = путь в VM)
 #
@@ -44,8 +47,34 @@ ssh_opts=(-i "$state_dir/id_ed25519" -o IdentitiesOnly=yes
   -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
 vm_ssh() { ssh "${ssh_opts[@]}" -o ConnectTimeout=3 "$vm_user@$guest_ip" "$@"; }
 
+# Пароль веб-терминала (ttyd) VM: один на машину, лежит в share/ (гость
+# читает его через host-share только для чтения). Нужен, потому что
+# 127.0.0.1:<порт> на хосте открыт любому локальному процессу и контейнеру
+# (pasta --map-host-loopback), а терминал -- это оболочка в VM.
+ttyd_cred="$state_dir/share/ttyd-credential"
+ensure_ttyd_cred() {
+  [ -s "$ttyd_cred" ] && return 0
+  (umask 077 && printf 'agent:%s\n' "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')" >"$ttyd_cred")
+}
+
 urls() {
-  for np in $ports; do echo "${np%%=*}: http://127.0.0.1:${np##*=}"; done
+  local name
+  for np in $ports; do
+    name=${np%%=*}
+    if [ "$name" = terminal ] && [ -s "$ttyd_cred" ]; then
+      echo "$name: http://127.0.0.1:${np##*=}   (login:password = $(cat "$ttyd_cred"))"
+    else
+      echo "$name: http://127.0.0.1:${np##*=}"
+    fi
+  done
+}
+
+# CLAUDE.md хоста (глобальные инструкции) -> VM, только для чтения: у VM свой
+# ~/.claude, туда ведёт ссылка на эту копию (agent-vm.nix, tmpfiles гостя).
+sync_claude_md() {
+  local src="$AGENT_VM_HOME/.claude/CLAUDE.md" dst="$state_dir/share/claude"
+  [ -d "$dst" ] || return 0
+  if [ -f "$src" ]; then cp -f "$src" "$dst/CLAUDE.md"; else rm -f "$dst/CLAUDE.md"; fi
 }
 
 wait_ssh() {
@@ -69,7 +98,11 @@ covered() {
 }
 
 # Проэкранировать каждый аргумент для удалённой оболочки (ssh склеивает их пробелами).
-quote_args() { printf '%q ' "$@"; }
+# Без аргументов -- пусто: `printf '%q ' ` и с пустым списком печатает формат
+# один раз, то есть '' -- лишний ПУСТОЙ аргумент. opencode v2 принимает его за
+# каталог проекта и падает: "TypeError: Expected path to be a non-empty string
+# at chdir" (жалоба 2026-11-13, `aiov`).
+quote_args() { [ "$#" -eq 0 ] || printf '%q ' "$@"; }
 
 # Идентичность git без остальной настройки git хоста, для VM: агент коммитит
 # от вашего имени, а push/pull вы делаете на хосте (в VM нет ssh). Та же идея,
@@ -78,15 +111,34 @@ quote_args() { printf '%q ' "$@"; }
 # файл лежит в $HOME, которого у VM нет, поэтому его значения user.*
 # копируются в отдельный файл. Без подписи gpg (в VM нет ключа). Гость читает
 # это как СИСТЕМНЫЙ конфиг git.
+#
+# Своя идентичность агента (2026-11-13): если есть
+# ~/.config/agent-secrets/gitconfig с user.name/user.email, агент коммитит от
+# ЭТОГО имени во всех папках (ваши user.* и includeIf в VM не попадают). Там
+# же, если лежит gh-token, git по https://github.com получает учётные данные
+# от `gh` (токен аккаунта агента; сам токен в gitconfig не пишется).
 write_gitconfig() {
   local out="$state_dir/share/gitconfig" k v key path dir n=0 inc
+  local agent_dir="$AGENT_VM_HOME/.config/agent-secrets" own=0
   : >"$out"
+  rm -f "$state_dir"/share/gitconfig-inc*
+  if [ -f "$agent_dir/gitconfig" ]; then
+    for k in user.name user.email; do
+      v="$(git config -f "$agent_dir/gitconfig" --get "$k" 2>/dev/null || true)"
+      [ -z "$v" ] || { git config -f "$out" "$k" "$v"; own=1; }
+    done
+  fi
   for k in user.name user.email init.defaultBranch pull.rebase; do
+    case "$own:$k" in 1:user.*) continue ;; esac
     v="$(git config --global --get "$k" 2>/dev/null || true)"
     [ -z "$v" ] || git config -f "$out" "$k" "$v"
   done
   git config -f "$out" safe.directory '*'
   git config -f "$out" commit.gpgsign false
+  if [ -f "$agent_dir/gh-token" ]; then
+    git config -f "$out" 'credential.https://github.com.helper' '!gh auth git-credential'
+  fi
+  [ "$own" = 0 ] || return 0
   while read -r key path; do
     [ -n "$key" ] || continue
     dir="${key#includeif.gitdir:}"; dir="${dir%.path}"
@@ -157,7 +209,9 @@ resolve_images() {
 
 docker_load() {
   local list vm_state map vm_ids vm_names n hid vmid cur failed=0 copied=0 tagged=0 skipped=0
-  eng="$(host_engine)"
+  # `|| return`: die внутри $(...) завершает только подоболочку, и без этого
+  # функция шла дальше с пустым eng (ревью 2026-11-13).
+  eng="$(host_engine)" || return 1
   list="$(resolve_images "$@")"
   [ -n "$list" ] || { echo "agent-vm: nothing to copy" >&2; return 1; }
   # shellcheck disable=SC2016  # раскрывается удалённой оболочкой
@@ -199,6 +253,9 @@ case "$cmd" in
     # Только юнит VM: у него Requires= agent-vm-ssh-key.service (agent-vm.nix), а
     # polkit разрешает пользователю запускать только $unit -- запуск юнита
     # ключа по имени запросил бы пароль (ревью 2026-11-02).
+    # До старта VM: гость читает эти файлы из host-share при загрузке.
+    ensure_ttyd_cred
+    sync_claude_md
     systemctl start "$unit"
     write_gitconfig
     wait_ssh || die "ssh did not answer: the guest boots in ~10 s (journalctl -u $unit), so look at the host firewall: sudo iptables -S agentvm-in"
@@ -262,6 +319,13 @@ case "$cmd" in
   mounts)
     echo "$mounts"
     ;;
+  update)
+    # Автообновления нет (2026-11-13): агенты из npm обновляются только здесь.
+    # Юнит в госте ставит <пакет>@latest для списка npmAgents (agent-vm.nix).
+    vm_ssh sudo systemctl start agent-npm-update.service \
+      || die "update failed: agent-vm shell journalctl -u agent-npm-update -n 50"
+    vm_ssh bash -lc "'claude --version; opencode --version'" 2>/dev/null || true
+    ;;
   status)
     systemctl is-active "$unit" || true
     for np in $ports; do
@@ -292,26 +356,30 @@ expect_ok() { c=$(code_of "$1" 20); case "$c" in 000|502|"") echo "FAIL  unreach
 expect_no() { c=$(code_of "$1" 8); case "$c" in 000|502|"") echo "ok    blocked:    $1";; *) echo "FAIL  reachable (expected blocked, code $c): $1"; fail=1;; esac; }
 expect_ok https://example.com
 expect_ok https://registry-1.docker.io/v2/
-expect_no http://172.22.1.1
-expect_no http://172.22.1.1.nip.io
+expect_no http://172.16.0.1
+expect_no http://172.16.0.1.nip.io
 expect_no http://192.168.122.1
 expect_no http://10.88.0.1
 expect_no http://169.254.169.254
 expect_no http://100.64.0.1
 expect_no http://10.200.0.1:22
+expect_no 'http://[::1]:22'
+expect_no 'http://[::ffff:127.0.0.1]:22'
 # Без прокси у VM не должно быть вообще никакого выхода:
 if env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY curl -sS -m 5 --noproxy '*' -o /dev/null https://1.1.1.1 2>/dev/null; then
   echo "FAIL  direct (proxy-less) connection to 1.1.1.1 worked"; fail=1
 else echo "ok    blocked:    direct connection to 1.1.1.1"; fi
 # Docker: загрузки через прокси; контейнер тоже не достаёт до LAN.
 if timeout 180 docker run --rm alpine true >/dev/null 2>&1; then echo "ok    docker run alpine"; else echo "FAIL  docker run alpine"; fail=1; fi
-if timeout 60 docker run --rm alpine wget -T 5 -qO- http://172.22.1.1 >/dev/null 2>&1; then echo "FAIL  container reached the LAN"; fail=1; else echo "ok    blocked:    container -> LAN"; fi
+if timeout 60 docker run --rm alpine wget -T 5 -qO- http://172.16.0.1 >/dev/null 2>&1; then echo "FAIL  container reached the LAN"; fail=1; else echo "ok    blocked:    container -> LAN"; fi
 # Базы данных подняты с самой загрузки (agentVm.services).
 if psql -Atc 'select 1' postgres >/dev/null 2>&1; then echo "ok    postgres answers"; else echo "FAIL  postgres"; fail=1; fi
 if [ "$(redis-cli ping 2>/dev/null)" = PONG ]; then echo "ok    redis answers"; else echo "FAIL  redis"; fail=1; fi
 # Идентичность и сессии: идентичность git дошла, а общее дерево Claude смонтировано.
 if git config --get user.email >/dev/null; then echo "ok    git identity: $(git config --get user.email)"; else echo "FAIL  no git identity (agent-vm up writes it)"; fail=1; fi
-if mountpoint -q "$HOME/.claude"; then echo "ok    ~/.claude mounted"; else echo "FAIL  ~/.claude is not mounted"; fail=1; fi
+if mountpoint -q "$HOME/.claude/projects"; then echo "ok    ~/.claude/projects mounted (shared sessions)"; else echo "FAIL  ~/.claude/projects is not mounted"; fail=1; fi
+# Настройки и логин хоста в VM попадать не должны: общий только projects.
+if mountpoint -q "$HOME/.claude"; then echo "FAIL  the whole ~/.claude of the host is mounted"; fail=1; else echo "ok    ~/.claude is the VM's own"; fi
 exit $fail
 EOF
     ;;
@@ -322,9 +390,10 @@ EOF
     sudo rm -f /var/lib/microvms/agent/docker.img /var/lib/microvms/agent/home.img \
       /var/lib/microvms/agent/postgres.img /var/lib/microvms/agent/redis.img
     echo "disks removed; agent-vm up creates fresh ones. Mounted project folders are untouched."
+    echo "The VM's Claude login lived on home.img: run 'agent-vm claude' and /login again."
     ;;
   *)
-    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 1
     ;;
 esac

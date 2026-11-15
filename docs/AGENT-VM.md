@@ -34,9 +34,10 @@ agent-vm down | status | urls | mounts | reset
 
 ## Конфиг
 
-В конфиге хоста (`hosts/<хост>/configuration.nix`, пример — `demiurge`), не в
-`~/.config`: общие папки virtiofs входят в командную строку qemu и фиксируются
-при старте VM.
+В конфигурации Nix, не в рантайме: общие папки virtiofs входят в командную
+строку qemu и фиксируются при старте VM. Сами пути — личные, поэтому лежат в
+локальных настройках (`~/.config/nixos-local/default.nix`, README «Локальные
+настройки»), а не в `hosts/<хост>/configuration.nix`.
 
 ```nix
 agentVm = {
@@ -47,7 +48,7 @@ agentVm = {
   dockerImages = [ "postgres:16-alpine" "harbor.example.com/team/*" ];  # копируются при agent-vm up
 };
 ```
-После правки: `nixos-rebuild switch`, затем `agent-vm down && agent-vm up`.
+После правки: `make switch HOST=<имя>`, затем `agent-vm down && agent-vm up`.
 Папка не из `mounts`: `agent-vm claude` предупредит и запустится в домашней
 папке VM.
 
@@ -70,15 +71,16 @@ systemd (корень гостя — tmpfs) ограничен 64 МБ. До 202
 | | в VM |
 |---|---|
 | Папки проектов | да, по тем же путям; запись в них — **канал на хост** (см. ниже) |
-| Сессии Claude, история, логин | да: `~/.claude` смонтирован целиком (токен входа виден в VM) |
-| Skills, agents, commands, plugins, `~/.claude/settings.json`/`CLAUDE.md` | видны, **только чтение** — менять на хосте (см. «Настройки Claude») |
+| Сессии Claude | да: общий **только** `~/.claude/projects` (транскрипты и память проектов) — `--continue`/`--resume` видят одни беседы с обеих сторон |
+| Логин Claude, `settings.json`, `.claude.json`, история команд | **нет**: у VM свой `~/.claude` на её диске. Войти в VM один раз: `agent-vm claude`, затем `/login`. Токен хоста в VM не попадает |
+| Skills, agents, commands, plugins, `CLAUDE.md` | видны, **только чтение** (монтирование virtiofs `ro`; `CLAUDE.md` — копия, обновляется при `agent-vm up`) — менять на хосте |
 | Docker | **нет**: свой демон, образы и тома в VM (`docker.img`, переживают перезапуск). Публичные образы VM качает сама (`docker pull` через прокси). Образы хоста не видны вживую — **копируются**: `agent-vm docker-load` (имена, маски, без тега = все теги, `--all`), а список `agentVm.dockerImages` — при каждом `agent-vm up`. Уже скопированные пропускаются, другой тег того же образа — просто `docker tag`; пересобранный на хосте — копируется заново при следующем `up`/`docker-load`. Приватный реестр: `docker login` в VM не сохранит токен (`DOCKER_CONFIG=/etc/agent-docker` только для чтения) — такие образы через `dockerImages`. Сокет хоста не пробрасывается никогда |
-| git | имя, e-mail, `includeIf`-идентичности; **без ssh, без credential helper, без gpg**. Пушить с хоста или по https-токену на один репозиторий (как — README llm-dev-template, «Push из VM без ssh») |
-| Языки (mise) | рантаймы хоста, только чтение (`MISE_SHARED_INSTALL_DIRS`); свои установки и shims VM — в `~/.local/share/mise-vm`. Shims в `PATH` у всех процессов VM (терминалы, `aiv`, агенты kandev/dsh), версия — по `.tool-versions`/`mise.toml` папки, без пина — системная (у ruby системной нет). Гемы — в `~/.local/state/gems` VM. Заголовки системных библиотек для нативных гемов — в `CPATH`/`PKG_CONFIG_PATH`. Всё окружение — один файл `/etc/agent-vm/env.sh` |
-| Секреты для агентов | **одна папка** `~/.config/agent-secrets`, только чтение, тот же путь (сейчас там токен LiteLLM, общий с хостом). Остальные секреты хоста в VM не видны. Корпоративный шлюз `litellm.api.rnds.pro` (`172.22.201.2:443`) — единственное исключение из блокировки приватных адресов; нужен рабочий VPN на хосте Claude Code запрещено читать эту папку правилами `deny` (`claude-code.nix`) — это защита от случайного чтения, не от намеренного: `cat` через скрипт/`sh -c` и сам opencode правила не останавливают. Настоящая изоляция — прокси на хосте, добавляющий заголовок (токена в VM тогда нет); пока не сделано |
+| git | по умолчанию ваши имя, e-mail, `includeIf`-идентичности; **без вашего ssh и gpg** — пушить с хоста. Можно дать агенту **свои** GitHub и ssh-ключ — раздел «Свой GitHub и ssh у агента» |
+| Языки (mise) | рантаймы хоста, только чтение (`MISE_SHARED_INSTALL_DIRS`); свои установки и shims VM — в `~/.local/share/mise-vm`. Shims в `PATH` у всех процессов VM (терминалы, `aiv`, агенты kandev/dsh), версия — по `.tool-versions`/`mise.toml` папки, без пина — системная (у ruby системной нет). Гемы — в `~/.local/state/gems/<версия ruby>` VM (отдельно на каждую версию, с 2026-11-13; ранее поставленные в общий каталог нужно поставить заново). Заголовки системных библиотек для нативных гемов — в `CPATH`/`PKG_CONFIG_PATH`. Всё окружение — один файл `/etc/agent-vm/env.sh` |
+| Секреты для агентов | **одна папка** `~/.config/agent-secrets`, только чтение, тот же путь (токен шлюза LLM, общий с хостом; ключ ssh и токен GitHub агента, если заданы). Остальные секреты хоста в VM не видны. Корпоративный шлюз LLM (`agentVm.privateAllow` в локальных настройках: имя **и** адрес **и** порт) — единственное исключение из блокировки приватных адресов; нужен рабочий VPN на хосте. Claude Code запрещено читать эту папку правилами `deny` (`claude-code.nix`) — это защита от случайного чтения, не от намеренного: `cat` через скрипт/`sh -c` и сам opencode правила не останавливают. Настоящая изоляция — прокси на хосте, добавляющий заголовок (токена в VM тогда нет); пока не сделано |
 | ssh-ключи, ssh-agent, Bitwarden, `~/.ssh` | нет |
 | Сеть | только интернет через фильтрующий прокси; LAN, VPN, `podman0`, метаданные — нет |
-| Postgres 16, Redis | **свои, внутри VM, поднимаются сами при старте** (loopback; `PGHOST=127.0.0.1`, `PGUSER=postgres` без пароля, `REDIS_URL=redis://127.0.0.1:6379/0`); данные на своих дисках, переживают `down`/`up`; с хоста — `agent-vm forward 5432 6379`. Отключить: `agentVm.services = false` |
+| Postgres 16, Redis | **свои, внутри VM, обычные контейнеры Docker** (`docker ps`, `docker logs postgres`; с 2026-11-13, до этого — службы NixOS), поднимаются сами при старте (loopback; `PGHOST=127.0.0.1`, `PGUSER=postgres` без пароля, `REDIS_URL=redis://127.0.0.1:6379/0`); данные на своих дисках, переживают `down`/`up`; с хоста — `agent-vm forward 5432 6379`. Отключить: `agentVm.services = false` |
 | Права Claude | **шире, чем на хосте**: к правилам хоста добавлены `docker`/`podman` (на хосте спрашивают), `sudo`, полный `systemctl`, `psql`, `redis-cli`, `pg_dump`; `git push`, `reset --hard`, `clean` по-прежнему спрашивают — они бьют по смонтированным папкам; запреты на секреты и массовое удаление те же. Задаётся `/etc/claude-code/managed-settings.json` в госте, правится в `agent-vm.nix` (`vmAllow`) |
 | GUI/Playwright с окном | нет (Playwright MCP в VM — только headless) |
 
@@ -88,6 +90,11 @@ systemd (корень гостя — tmpfs) ограничен 64 МБ. До 202
   `http://127.0.0.1:7681` — терминал (ttyd). Один kandev на все проекты;
   Открывать в отдельном
   профиле браузера: контент из VM недоверенный.
+- **Терминал спрашивает логин и пароль** (с 2026-11-13): их печатает
+  `agent-vm urls` (и `agent-vm up`); пароль один на машину, лежит в
+  `/var/lib/agent-vm/share/ttyd-credential`. kandev и терминал отвечают только
+  на адрес `127.0.0.1`/`localhost` (проверка заголовка Host в VM) — открывать
+  их по другому имени не получится, это защита от DNS rebinding.
 - **dsh** ставится сам при старте VM (`npm -g` в `~/.npm-global` VM, версия
   `0.2.0-rc.2`), `dsh web` слушает 3081 и открыт на 3080 через socat (на
   не-loopback он сам отказывается). Плагины списка `core` ставятся сами
@@ -121,23 +128,21 @@ directory»). Git записывает пути `~/.kandev/tasks/...`, и на �
 агент писал, смотрите `git diff` **и** `git status --ignored`, хуки; для
 чужого кода — `ro = true`.
 
-**Настройки Claude: меняются только на хосте** (ревью 2026-11-02). `~/.claude`
-смонтирован в VM (иначе нет общих сессий и логина), но всё, что хостовый
-`claude` **загружает** как настройки, инструкции или код, в VM только на
-чтение: `settings.json`, `CLAUDE.md`, `{skills,agents,commands,plugins}`. Плагины, навыки, `/model` по
-умолчанию — менять на хосте. Свои настройки у VM — отдельный файл в git (блок
-`managed-settings.json` в `modules/nixos/agent-vm.nix`). Остаются записываемыми:
-логины (`.credentials.json` — обновление токена должно сохраняться),
-`.claude.json` (собственное состояние claude-code) и сессии (`projects/`,
-`history.jsonl`; подделанный транскрипт может направить `claude --continue` —
-для чужого кода не продолжать сессии VM на хосте). Root в VM может снять
-ro-монтирование, поэтому на хосте есть страховка: `modules/nixos/claude-managed.nix`
-(только наши хуки и MCP) и `claude-sync`, который вычищает из
-`settings.json` ключи, запускающие команды.
+**Настройки и логин Claude хоста VM не видит** (с 2026-11-13). Раньше
+`~/.claude` монтировался в VM целиком на запись, и скомпрометированная VM могла
+подложить в `settings.json` ключи, которые выполнялись на хосте при следующем
+`claude` (`env.BASH_ENV` и т.п. — чистка в `claude-sync` была чёрным списком и
+их пропускала). Теперь у VM свой `~/.claude`; с хоста на запись общий только
+`projects/`. Что осталось общим и чем это грозит: транскрипты и память
+проектов — подделанный транскрипт может направить `claude --continue` на хосте,
+поэтому сессии, которые вела VM над чужим кодом, на хосте не продолжать.
+На хосте дополнительно: песочница Bash и «только наши хуки и MCP» —
+`modules/nixos/claude-managed.nix`.
 
-- Всё, что лежит в VM (включая логин Claude из `~/.claude/.credentials.json`),
-  при взломе считается украденным: при работе с чужим кодом — `/logout` после
-  или отдельная подписка с лимитами.
+- Всё, что лежит в VM (её собственный логин Claude, содержимое
+  `~/.config/agent-secrets`), при взломе считается украденным: при работе с
+  чужим кодом — `/logout` в VM после или отдельная подписка с лимитами; ключ и
+  токен агента — с минимальными правами.
 - **Сеть**: всё наружу — через `HTTP(S)_PROXY` (docker, git, npm, curl
   настроены); сырой TCP/UDP не работает. Порты контейнеров из VM —
   `agent-vm forward`.
@@ -154,33 +159,44 @@ ro-монтирование, поэтому на хосте есть страх�
 `aiv --resume`. Наши опции — только длинные и только в начале. Беседу, начатую
 `ai` в папке, продолжит `aiv` там же (`--continue`/`--resume`), и наоборот.
 
-## Claude: один конфиг `~/.claude`
+## Claude: конфиг `~/.claude`
 
-Хост и VM используют один `~/.claude` (обёртка `claude` задаёт
-`CLAUDE_CONFIG_DIR=~/.claude`, поэтому и `.claude.json` лежит внутри, а не в
-`$HOME` — VM делит с хостом каталоги, не отдельные файлы). Сменить аккаунт —
-`/login` внутри claude. Переключатель нескольких аккаунтов (`claude-use`,
-правила папка → аккаунт) убран 2026-11-12 и лежит в ветке `claude-accounts`.
+Обёртка `claude` задаёт `CLAUDE_CONFIG_DIR=~/.claude` (поэтому и
+`.claude.json` лежит внутри, а не в `$HOME`). У хоста и у VM это **разные**
+каталоги: общий только `~/.claude/projects` (сессии). Логин в каждом свой —
+`/login` внутри claude. Переключатель нескольких аккаунтов (`claude-use`) убран
+2026-11-12 и лежит в ветке `claude-accounts`; перенос со старой раскладки
+завершён 2026-11-13, скрипт `bin/claude-migrate-accounts` удалён (старое дерево
+`~/.local/share/claude-accounts` можно удалить руками, когда `claude
+--continue` видит все беседы).
 
-### Переход с claude-accounts (один раз, 2026-11-12)
+**Не держать две копии одного логина.** Токен обновления у Claude одноразовый:
+если один и тот же `.credentials.json` лежит в двух каталогах и обе копии
+используются, первое же обновление токена в одной делает вторую недействительной
+— «подписка слетела» (так было 2026-11-13: старая сессия продолжала жить в
+каталоге `claude-accounts/work`). Лечится `/login`.
 
-Закройте все `claude` и VM, затем перенесите аккаунт `work` и общие сессии. **Перенос — до первого запуска `claude` после `switch`**: иначе новая обёртка читает старый `~/.claude` с протухшим логином, и подписка «слетает» на хосте и в VM (так и случилось 2026-11-13; лечится тем же переносом):
+## Свой GitHub и ssh у агента
 
-```bash
-agent-vm down
-bin/claude-migrate-accounts work --yes   # копия; старое дерево остаётся для отката
-sudo nixos-rebuild switch --flake .#demiurge
-agent-vm up
-```
+По умолчанию агент в VM коммитит от вашего имени и не может ни `git push`, ни
+`gh`. Чтобы у него был собственный аккаунт (с 2026-11-13), положите в
+`~/.config/agent-secrets/` (папка видна в VM только на чтение):
 
-Скрипт в конце печатает команду удаления старого дерева — выполнить, когда
-`claude --continue` видит старые беседы и не просит логин.
+| Файл | Что это | Что даёт в VM |
+|---|---|---|
+| `ssh/id_ed25519` (+ `.pub`), `chmod 600` | ключ, добавленный в GitHub-аккаунт **агента** | `git fetch/pull/push` по ssh (через прокси, `ssh` в VM настроен сам) |
+| `gh-token` | PAT аккаунта агента | `gh` (`GH_TOKEN`) и git по `https://github.com` |
+| `gitconfig` | `git config -f ~/.config/agent-secrets/gitconfig user.name "…"`, то же для `user.email` | коммиты от имени агента во всех папках (ваши имя/e-mail в VM тогда не попадают) |
+
+После изменения — `agent-vm down && agent-vm up`. Свой ключ и свой токен сюда
+не класть: всё в этой папке при взломе VM считается украденным. Если провайдер
+прокси режет 22-й порт — в remote использовать `ssh.github.com:443`.
 
 ### Общие настройки
 
 Один блок в `modules/nixos/packages/claude-code.nix` (`baseSettings`) —
 перед каждым запуском `claude` обёртка вливает его в `~/.claude/settings.json`
-(`claude-sync`, на хосте; в VM файл только для чтения). Ключи блока
+(`claude-sync`; на хосте и в VM — каждый в свой файл). Ключи блока
 **перебивают** ручные правки, остальные ключи остаются. Сейчас: без
 `Co-Authored-By`/подписи в PR и без ссылки на сессию (`attribution`), модель
 `claude-sonnet-5-5`, режим разрешений `auto`, экономия токенов (автосжатие на
@@ -211,24 +227,33 @@ chrome-devtools-mcp, lighthouse — они находят его через `CHR
 в недоверенной среде: копировать только для отдельного аккаунта и при необходимости
 удалять.
 
-### Claude Code через npm (самообновление)
+### Claude Code и opencode через npm (без автообновления)
 
-Nix-пакет `claude-code` неизменяем. Активация home-manager (`claudeCodeNpm` в
-`modules/home/mise.nix`) ставит Claude Code в `~/.npm-global`, если его там нет;
-дальше он обновляется сам (канал `latest`). Обёртка `claude` запускает
-`~/.npm-global/bin/claude`, если он есть, иначе nix-бинарь — базовые
-настройки применяются в обоих случаях. В VM — свой `~/.npm-global`: туда
-Claude Code и opencode (`opencode-ai`) ставит сервис `agent-npm-install` при
-старте VM, а таймер `agent-npm-update` раз в сутки обновляет их до `@latest`
+Nix-пакет `claude-code` неизменяем. Активация home-manager (`claudeCodeNpm`,
+`opencodeNpm` в `modules/home/mise.nix`) ставит Claude Code, opencode и плагин
+моделей в `~/.npm-global`, если их там нет. **Автообновление выключено**
+(2026-11-13): ни Claude Code сам (`DISABLE_AUTOUPDATER`), ни таймер в VM
+больше ничего не обновляют. Обновить руками:
+
+```bash
+make agents-update     # хост
+agent-vm update        # VM
+```
+
+Обёртка `claude` запускает `~/.npm-global/bin/claude`, если он есть, иначе
+nix-бинарь — базовые настройки применяются в обоих случаях. В VM — свой
+`~/.npm-global`: недостающее ставит сервис `agent-npm-install` при старте VM
 (dsh не трогает — у него закреплённая версия). Список — `npmAgents` в
-`agent-vm.nix`. Откат: `npm install -g @anthropic-ai/claude-code@<версия>`
-(или `opencode-ai@<версия>`).
+`agent-vm.nix`. Откат: `npm install -g @anthropic-ai/claude-code@<версия>`.
 
 ### opencode в VM
 
 `aiov` / `agent-vm opencode`. Конфиг — `/etc/opencode/opencode.json` в госте
-(глобальный `~/.config/opencode/opencode.json` — симлинк на него) — копия `modules/home/opencode/opencode.json` на момент
-сборки (на хосте `~/.config/opencode/opencode.json` ссылается прямо на этот файл).
+(глобальный `~/.config/opencode/opencode.json` — симлинк на него) — копия `~/.config/nixos-local/opencode.json` на момент
+сборки (на хосте `~/.config/opencode/opencode.json` ссылается прямо на этот файл; в репозитории его больше нет).
+Скилы: opencode не читает плагины Claude, поэтому скилы из них копируются в
+`~/.config/opencode/skills` (`opencode-skills-sync`: на хосте — при каждом
+запуске `opencode`, в VM — при загрузке, перед kandev).
 Правка доходит до VM после `switch` и `agent-vm down && up`.
 
 **kandev и opencode из PATH (один раз).** kandev по умолчанию запускает свою
@@ -273,3 +298,16 @@ managed version override`, проверка в `managedruntime/opencode_selectio
 и `rm -rf ~/.cache/go-build`. Оборванный ENOSPC `npm install -g` может
 оставить ссылки в `~/.npm-global/bin` переименованными в `.claude-XXXX` /
 `.opencode-XXXX` — лечится `npm install -g --force @anthropic-ai/claude-code @opencode/cli`.
+
+## Перенос баз после перехода на контейнеры (2026-11-13)
+
+Postgres и Redis в VM стали контейнерами; данные прежних служб NixOS лежат на
+тех же дисках рядом (`/var/lib/postgresql/16`, `/var/lib/redis-agent/*.rdb`) и
+сами не переносятся. Если базы нужны — **до** `agent-vm down` со старой
+конфигурацией снять дамп, после `up` залить:
+
+```bash
+agent-vm shell pg_dumpall > ~/vm-pg.sql      # пока VM ещё на старой конфигурации
+# make switch, agent-vm down && agent-vm up
+agent-vm shell psql -f /dev/stdin postgres < ~/vm-pg.sql
+```

@@ -2,7 +2,7 @@
 # claude-sync -- влить декларативные базовые настройки и серверы MCP в каталог
 # конфигурации Claude Code (по умолчанию ~/.claude). Вызывается обёрткой
 # `claude` (modules/nixos/packages/claude-code.nix) перед каждым запуском, на
-# хосте и внутри agent-vm.
+# хосте и внутри agent-vm (там -- в её СОБСТВЕННЫЙ ~/.claude на диске VM).
 #
 #   claude-sync [КАТАЛОГ]    по умолчанию $CLAUDE_CONFIG_DIR, затем ~/.claude
 #
@@ -11,8 +11,7 @@
 # убраны по решению пользователя (почти не использовались), вся та логика --
 # в ветке `claude-accounts`. Здесь остался только синк, не зависящий от
 # аккаунтов. CLAUDE_CONFIG_DIR=~/.claude задаётся явно, чтобы .claude.json
-# жил ВНУТРИ ~/.claude, а не отдельным файлом в $HOME: agent-vm делит с
-# гостем каталоги (virtiofs), а не отдельные файлы.
+# жил ВНУТРИ ~/.claude, а не отдельным файлом в $HOME.
 set -euo pipefail
 
 # Влить декларативные базовые настройки ($CLAUDE_BASE_SETTINGS, JSON-файл, на
@@ -27,19 +26,21 @@ sync_settings() {
   [ -n "$base" ] && [ -f "$base" ] || return 0
   command -v jq >/dev/null 2>&1 || { echo "claude-sync: jq not found, base settings not applied" >&2; return 0; }
   target="$dir/settings.json"
-  # Внутри agent-vm только для чтения (смонтирован так намеренно, настройки
-  # меняются только на хосте): синхронизировать там нечего.
-  [ ! -e "$target" ] || [ -w "$target" ] || return 0
+  # Файл только для чтения (кто-то сознательно так смонтировал/выставил) --
+  # синхронизировать нечего.
   if [ ! -s "$target" ]; then
     tmp="$(mktemp "$target.tmp.XXXXXX")" && jq -S . "$base" >"$tmp" && mv "$tmp" "$target"
     return 0
   fi
-  # Ревью 2026-11-02 (C1): ~/.claude смонтирован в VM агентов на
-  # запись, поэтому агент там может подложить в settings.json ключи, которые
-  # запустят команды на ХОСТЕ при следующем старте `claude`. Убрать ключи,
-  # исполняющие команду (hooks, statusLine, *Helper, awsAuth*...), перед
-  # слиянием; база их никогда не задаёт, так что они всегда приходят только
-  # снаружи. (Вторая линия защиты -- allowManagedHooksOnly в managed-settings.)
+  # Ключи, исполняющие команду (hooks, statusLine, *Helper, awsAuth*...), перед
+  # слиянием убираются; база их никогда не задаёт, так что они всегда приходят
+  # только снаружи. Появилось в ревью 2026-11-02 (C1), когда ~/.claude был
+  # смонтирован в VM агентов на запись. ЭТО НЕ ГРАНИЦА: чёрный список неполон
+  # (ревью 2026-11-13 -- `env.BASH_ENV`, `env.ANTHROPIC_BASE_URL` через него
+  # проходили), поэтому с 2026-11-13 VM settings.json хоста не видит вовсе
+  # (у неё свой каталог конфигурации, общие только транскрипты --
+  # modules/nixos/agent-vm.nix). Чистка оставлена как дешёвая вторая линия,
+  # вместе с allowManagedHooksOnly в managed-settings.
   merged="$(jq -S -s '(.[0] | del(.hooks, .statusLine, .apiKeyHelper, .awsAuthRefresh, .awsCredentialExport, .otelHeadersHelper, .fileSuggestion)) * .[1]' "$target" "$base" 2>/dev/null)" ||
     { echo "claude-sync: $target is not valid JSON, base settings not applied" >&2; return 0; }
   if [ "$merged" != "$(jq -S . "$target")" ]; then

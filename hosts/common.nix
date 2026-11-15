@@ -119,6 +119,11 @@ in
 
   # lib.mkDefault, чтобы хост мог это выключить (причина та же, что у rubymine выше).
   agentVm.enable = lib.mkDefault true;
+  # Таймзона VM = таймзона exit-ноды прокси: трафик VM выходит через тот же
+  # Throne, и браузер агента (Playwright) не должен показывать московское
+  # время при финском IP. Задаётся здесь, а не чтением exitIdentity внутри
+  # agent-vm.nix: тот модуль не должен зависеть от соседнего (ревью 2026-11-13).
+  agentVm.timezone = lib.mkDefault config.exitIdentity.timezone;
 
   time.timeZone = "Europe/Moscow";
   i18n.defaultLocale = "ru_RU.UTF-8";

@@ -3,7 +3,7 @@
 #
 # Дизайн, модель угроз и отвергнутые альтернативы:
 #   docs/superpowers/specs/2026-10-30-agent-vm-design.md
-# Повседневное использование: `agent-vm` (bin/agent-vm), docs/AGENT-SANDBOX.md, "agent-vm".
+# Повседневное использование: `agent-vm` (bin/agent-vm), docs/AGENT-VM.md.
 #
 # Общая схема:
 #
@@ -27,7 +27,7 @@
 # `resolve` sing-box отдаёт SOCKS-upstream уже проверенный IPv4-АДРЕС, а не имя
 # хоста. Поэтому адрес, проверенный на частные диапазоны, -- именно тот, к
 # которому подключается Throne, и DNS rebinding (имя, которое при проверке
-# разрешается в публичный IP, а при подключении -- в 172.22.x) работать не
+# разрешается в публичный IP, а при подключении -- в приватный адрес VPN) работать не
 # может. Squid/tinyproxy передают ИМЯ дальше, и Throne разрешал бы его второй
 # раз. Побочный эффект: Throne видит литералы IP, поэтому его правила DOMAIN
 # срабатывают, только когда Throne сниффит TLS SNI / HTTP Host на своём inbound
@@ -84,20 +84,37 @@ let
         # Только IPv4: у гостя IPv6 выключен, а одно семейство адресов
         # упрощает проверку ниже.
         { action = "resolve"; strategy = "ipv4_only"; }
-        # ЕДИНСТВЕННЫЙ приватный адрес назначения, до которого гость может
-        # дотянуться: корпоративный шлюз LiteLLM (opencode, docs/AI-AGENTS.md).
-        # Имя И разрешённый адрес И порт должны совпасть все, чтобы смена DNS не
-        # открыла VM другой хост VPN; если девопс перенесёт шлюз, адрес здесь
+      ] ++ map
+        # ЕДИНСТВЕННЫЕ приватные адреса назначения, до которых гость может
+        # дотянуться: agentVm.privateAllow (корпоративный шлюз LLM для
+        # opencode; значения -- в локальных настройках). Имя И разрешённый
+        # адрес И порт должны совпасть ВСЕ, чтобы смена DNS не открыла VM
+        # другой хост VPN. Поэтому правило -- `logical`/`and` (ревью
+        # 2026-11-13): в обычном правиле sing-box поля domain и ip_cidr
+        # объединяются по ИЛИ (документация route rule: "(domain || ... ||
+        # ip_cidr) && (port)"), и запрос по одному только имени уходил в
+        # direct, во что бы оно ни разрешилось. Если шлюз перенесут, адрес
         # придётся обновить следом (симптом: opencode в VM получает 403 от
-        # прокси). Всё остальное приватное, включая Internal Gateway
-        # 172.22.203.136, по-прежнему отклоняется правилами ниже.
-        {
-          domain = [ "litellm.api.rnds.pro" ];
-          ip_cidr = [ "172.22.201.2/32" ];
-          port = 443;
+        # прокси). Всё остальное приватное по-прежнему отклоняется ниже.
+        (a: {
+          type = "logical";
+          mode = "and";
+          rules = [
+            { domain = [ a.domain ]; }
+            { ip_cidr = [ "${a.ip}/32" ]; }
+            { port = a.port; }
+          ];
           action = "route";
           outbound = "direct";
-        }
+        })
+        cfg.privateAllow
+      ++ [
+        # IPv6 целиком: у гостя его нет, `resolve` выше даёт только IPv4, так
+        # что сюда попадает лишь адрес-литерал в запросе ([::1],
+        # [::ffff:127.0.0.1], NAT64...). Проверено вживую 2026-11-13: такие
+        # литералы прокси и так отклонял (502), правило закрепляет это явно,
+        # а не через поведение ip_is_private.
+        { ip_version = 6; action = "reject"; }
         { ip_is_private = true; action = "reject"; }
         {
           ip_cidr = [
@@ -116,6 +133,18 @@ let
 
   # Порты, которые хост открывает на 127.0.0.1 и пробрасывает в гостя.
   forwards = cfg.webPorts;
+  # Защита от DNS rebinding (ревью 2026-11-13, проверено вживую: kandev и ttyd
+  # отвечали 200 на запрос с чужим заголовком Host). Страница в браузере
+  # хоста, чьё имя перепривязано на 127.0.0.1, иначе получала бы веб-интерфейс
+  # kandev и терминал VM как «свой» origin. Поэтому проброс хоста ведёт не в
+  # сам сервис, а в nginx гостя на порту +10000, который пропускает только
+  # Host = 127.0.0.1/localhost и проксирует на loopback гостя; остальное -- 403.
+  # Проверка стоит в госте, а не на хосте: nginx на хосте разбирал бы ответы
+  # недоверенной VM. dsh проверяет Host сам (--trusted-host), его не трогаем.
+  guardOffset = 10000;
+  guarded = lib.filterAttrs (n: _: n != "dsh") forwards;
+  # Порт гостя, куда приходит проброс хоста для сервиса `name`.
+  guestPort = name: port: if guarded ? ${name} then port + guardOffset else port;
 
   # ---- Что гость видит на хосте (те же ПУТИ, что и на хосте) -------------
   # Пользователь гостя -- пользователь хоста (то же имя, uid, домашний
@@ -126,23 +155,35 @@ let
   #   - пути в логах/стектрейсах -- те, что открывает ваша IDE;
   # (та же идея, что использовала бывшая agent-sandbox, ветка `agent-sandbox`).
   home = config.users.users.${cfg.user}.home;
-  # Каталог конфигурации Claude Code: обёртка `claude` (packages/claude-code.nix)
-  # задаёт CLAUDE_CONFIG_DIR=~/.claude, так что и .claude.json лежит внутри.
+  # Каталог конфигурации Claude Code (обёртка `claude` задаёт
+  # CLAUDE_CONFIG_DIR=~/.claude). У VM он СВОЙ, на её диске home.img.
   claudeDir = "${home}/.claude";
   miseInstalls = "${home}/.local/share/mise/installs";
 
   # Каталоги проектов, на запись, если не `ro`.
   projectMounts = map (m: { inherit (m) path; readOnly = m.ro; }) cfg.mounts;
-  # Claude: ~/.claude целиком (сессии, история, логин в .credentials.json --
-  # то есть токен входа виден в VM). До 2026-11-12 здесь монтировались только
-  # выбранные аккаунты из claude-accounts (ветка `claude-accounts`).
+  # Claude: с хостом на запись общий ТОЛЬКО ~/.claude/projects -- транскрипты
+  # сессий (и память проектов), чтобы `--continue`/`--resume` видели одни и те
+  # же беседы с обеих сторон (2026-11-13, решение по ревью).
+  # До этого ~/.claude монтировался целиком на запись, а settings.json
+  # прикрывался bind'ом «только чтение» внутри гостя, который root гостя
+  # снимал; чистка ключей в claude-sync была чёрным списком и пропускала
+  # `env.BASH_ENV`/`env.ANTHROPIC_BASE_URL` -- скомпрометированная VM получала
+  # выполнение кода на хосте при следующем `claude`. Теперь settings.json,
+  # .claude.json (MCP), .credentials.json, history хоста гость не видит вовсе:
+  # - настройки VM -- её собственный ~/.claude/settings.json (claude-sync
+  #   вливает ту же базу) + managed-settings ниже;
+  # - логин в VM -- отдельный, один раз: `agent-vm claude`, затем /login
+  #   (токен лежит на home.img, токен хоста в VM не попадает);
+  # - CLAUDE.md хоста -- копия только для чтения через host-share
+  #   (`agent-vm up` кладёт её туда, ссылка ниже в tmpfiles гостя).
+  # Остаточный риск: транскрипт/память в projects/ может быть подделан VM и
+  # прочитан хостовым `claude --continue` как контекст (docs/AGENT-VM.md).
   claudeMounts =
-    [{ path = claudeDir; readOnly = false; }]
-    # Ревью 2026-11-02 (C1): то, что claude хоста загружает как инструкции или
-    # код, монтируется только для чтения поверх доступного на запись ~/.claude
-    # (как в agent-sandbox): подложенные из VM skill/agent/command/plugin
-    # получили бы доверие у следующей сессии на хосте. Сессии остаются
-    # доступными на запись.
+    [{ path = "${claudeDir}/projects"; readOnly = false; }]
+    # То, что claude загружает как инструкции или код, -- с хоста только для
+    # чтения (readOnly у virtiofsd -- настоящая стена, в отличие от bind'а в
+    # госте): одни и те же skills/agents/commands/plugins с обеих сторон.
     ++ map (i: { path = "${claudeDir}/${i}"; readOnly = true; })
       [ "skills" "agents" "commands" "plugins" ];
   # Среды выполнения языков хоста (mise), только для чтения, как их
@@ -153,8 +194,13 @@ let
   # же пути, что и на хосте (opencode.json указывает в него, так что конфиг
   # одинаков в обоих местах). Всё вне его остаётся на хосте. Кладите сюда
   # только файлы, потерю которых вы допускаете при взломе VM (docs/AGENT-VM.md,
-  # "Риски"); сейчас: токен шлюза LiteLLM, пока общий с хостом (просили
-  # 2026-11-09; лучшая практика -- отдельный ограниченный токен для VM).
+  # "Риски"). Что VM отсюда читает:
+  #   litellm-token     токен шлюза LLM (opencode.json), пока общий с хостом
+  #   ssh/id_ed25519    СОБСТВЕННЫЙ ключ агента для git по ssh (не ваш!)
+  #   gh-token          токен GitHub-аккаунта агента (gh, git по https)
+  #   gitconfig         user.name/user.email агента вместо ваших
+  # Последние три -- 2026-11-13, «задать нейронке её GitHub и ssh»: см.
+  # programs.ssh и env.sh в госте ниже, write_gitconfig в bin/agent-vm.
   # Каталог, а не отдельные файлы: virtiofs делится целыми каталогами.
   secretsDir = "${home}/.config/agent-secrets";
   secretMounts = [{ path = secretsDir; readOnly = true; }];
@@ -223,7 +269,8 @@ in
 
     user = lib.mkOption {
       type = lib.types.str;
-      default = "max";
+      default = config.mainUser;
+      defaultText = lib.literalExpression "config.mainUser";
       description = "Host user who may start/stop the VM (polkit) and owns the ssh key for `agent-vm shell`.";
     };
 
@@ -258,10 +305,34 @@ in
     };
 
 
+    privateAllow = lib.mkOption {
+      default = [ ];
+      description = ''
+        The ONLY private (RFC1918/VPN) destinations the VM may reach through
+        the filtering proxy, e.g. a corporate LLM gateway. Name, resolved
+        address and port must all match. They are reached straight from the
+        host (its routing table, VPN included), not through Throne.
+      '';
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          domain = lib.mkOption { type = lib.types.str; example = "llm.acme.example"; };
+          ip = lib.mkOption { type = lib.types.str; example = "10.0.0.2"; };
+          port = lib.mkOption { type = lib.types.port; default = 443; };
+        };
+      });
+    };
+
+    timezone = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = config.time.timeZone;
+      defaultText = lib.literalExpression "config.time.timeZone";
+      description = "Time zone inside the VM (hosts/common.nix sets it to the proxy exit node's zone).";
+    };
+
     kandevTasksDir = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      example = "/home/max/code/work/rnds/.worktrees";
+      example = "/home/max/code/work/acme/.worktrees";
       description = ''
         Where kandev keeps the worktrees of its tasks. Must lie inside a
         read-write entry of `mounts`: then the worktrees are on the host too
@@ -279,7 +350,7 @@ in
     services = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Run PostgreSQL 16 and Redis in the VM from boot (loopback, data on their own disks).";
+      description = "Run PostgreSQL 16 and Redis in the VM from boot as Docker containers (loopback, data on their own disks).";
     };
     servicesDiskMiB = lib.mkOption { type = lib.types.int; default = 10 * 1024; description = "Size of the Postgres data disk."; };
 
@@ -337,16 +408,30 @@ in
       description = ''
         name -> port. Each is served in the guest and reachable on the
         host as http://127.0.0.1:<port> (loopback only, host-initiated).
+        Every port except `dsh` (which validates Host itself) is reached
+        through a Host-checking nginx in the guest on <port>+10000.
       '';
     };
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [ {
-    assertions = [{
+    assertions = [
+      {
+        # Файрвол ниже -- сырой iptables в extraCommands; на бэкенде nftables
+        # правила молча не применились бы, и гость видел бы хост и LAN.
+        assertion = !config.networking.nftables.enable;
+        message = "agent-vm.nix writes raw iptables rules (networking.firewall.extraCommands); port them before enabling networking.nftables.";
+      }
+      {
+        assertion = lib.all (p: p + guardOffset < 65536) (lib.attrValues guarded);
+        message = "agentVm.webPorts: guarded ports must be below ${toString (65536 - guardOffset)} (nginx listens on port+${toString guardOffset} in the guest).";
+      }
+      {
       assertion = cfg.kandevTasksDir == null
         || lib.any (m: !m.ro && lib.hasPrefix "${m.path}/" "${cfg.kandevTasksDir}/") cfg.mounts;
       message = "agentVm.kandevTasksDir must lie inside a read-write entry of agentVm.mounts (otherwise the worktrees are not on the host).";
-    }];
+      }
+    ];
 
     # ---- Сеть на хосте: мост + tap, ничего не маршрутизируется -----------
     # systemd-networkd только для этих двух связей: NetworkManager сохраняет
@@ -486,6 +571,8 @@ in
         # отфильтрованный gitconfig. authorized_keys принадлежит тому же uid,
         # что и пользователь гостя, чего и требует StrictModes у sshd.
         install -d -m755 -o ${cfg.user} ${stateDir}/share
+        # Копия CLAUDE.md хоста для VM (пишет `agent-vm up`).
+        install -d -m755 -o ${cfg.user} ${stateDir}/share/claude
         if [ ! -f ${stateDir}/id_ed25519 ]; then
           ssh-keygen -q -t ed25519 -N "" -C agent-vm -f ${stateDir}/id_ed25519
         fi
@@ -607,48 +694,19 @@ in
 
         # Managed settings Claude Code, локальные для VM (/etc -- собственный
         # у гостя, никогда не общий). allowManagedPermissionRulesOnly делает
-        # ЭТО единственным источником правил allow/ask/deny: ~/.claude/
-        # settings.json -- общий файл (смонтирован с хоста), его списки разрешений
-        # сливаются со всеми остальными областями, а allow не может
-        # перебить ask, так что ослабить через другой файл невозможно, а запись
-        # более мягких правил В общий файл ослабила бы и сессии хоста (Claude
-        # перечитывает настройки вживую). defaultMode и т.п. по-прежнему
-        # приходят из ~/.claude/settings.json. Задокументированное поведение:
+        # ЭТО единственным источником правил allow/ask/deny: списки из
+        # ~/.claude/settings.json VM (туда claude-sync вливает базу хоста) и из
+        # .claude/settings.json проектов сливаются со всеми остальными
+        # областями, а allow не может перебить ask, так что ослабить через
+        # другой файл невозможно. defaultMode и т.п. по-прежнему приходят из
+        # базы. Задокументированное поведение:
         # https://code.claude.com/docs/en/managed-settings.md
-        # ~/.claude/settings.json и CLAUDE.md только для чтения в VM (2026-11-02,
-        # ревью C1 упрощено): меняются только на хосте; собственные
-        # настройки VM -- managed-settings.json ниже. Bind файла поверх самого
-        # себя, внутри гостя -- virtiofs делится только целыми каталогами.
-        # ВАЖНО: root в VM (sudo без пароля) может это размонтировать, так что
-        # здесь это защита от случайностей, а не стена; собственные страховки
-        # хоста -- modules/nixos/claude-managed.nix (хуки, MCP) и вычистка
-        # ключей в `claude-sync`.
-        # Служба, а не записи `fileSystems`: юнит монтирования, у которого
-        # исходного файла не существует (нет CLAUDE.md -- обычный
-        # случай), заставляет systemd СОЗДАТЬ точку монтирования как каталог, и
-        # через общую папку на запись этот пустой каталог `CLAUDE.md/` попадал
-        # в ~/.claude на хосте (найдено 2026-11-02). Здесь bind делается
-        # только для существующих обычных файлов; отсутствующие пропускаются.
-        systemd.services.claude-files-ro = {
-          wantedBy = [ "multi-user.target" ];
-          before = [ "kandev.service" "dsh-web.service" "ttyd.service" "sshd.service" ];
-          unitConfig.RequiresMountsFor = [ claudeDir ];
-          serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
-          path = [ pkgs.util-linux ];
-          script = lib.concatMapStrings
-            (f:
-              let p = lib.escapeShellArg "${claudeDir}/${f}"; in ''
-                if [ -f ${p} ] && [ ! -L ${p} ] && ! mountpoint -q ${p}; then
-                  mount --bind ${p} ${p}
-                  mount -o remount,bind,ro ${p}
-                fi
-              '')
-            [ "settings.json" "CLAUDE.md" ];
-        };
+        # Каталог ~/.claude у VM свой (см. claudeMounts): настройки хоста она
+        # не видит и изменить не может.
 
-        # Конфиг opencode (корпоративный шлюз LiteLLM, модели): копия
-        # modules/home/opencode/opencode.json хоста на момент сборки, а в
-        # домашнем каталоге VM -- ГЛОБАЛЬНЫЙ конфиг ~/.config/opencode/
+        # Конфиг opencode (корпоративный шлюз LLM, модели): копия opencode.json
+        # из локальных настроек на момент сборки (modules/nixos/opencode.nix),
+        # а в домашнем каталоге VM -- ГЛОБАЛЬНЫЙ конфиг ~/.config/opencode/
         # opencode.json, симлинк на /etc. Не через OPENCODE_CONFIG (так было
         # до 2026-11-13): kandev сам задаёт opencode свою OPENCODE_CONFIG (временный
         # файл с MCP; kdlbs/kandev mcpconfig/passthrough.go) и тем перекрывал
@@ -656,11 +714,18 @@ in
         # Свою переменную opencode сливает ПОВЕРХ глобального конфига, так что
         # глобальный переживает и kandev, и обычный запуск. Токен --
         # {file:~/.config/agent-secrets/...}, папка смонтирована только на чтение.
-        environment.etc."opencode/opencode.json".source = ../home/opencode/opencode.json;
+        environment.etc."opencode/opencode.json" = lib.mkIf (config.opencode.configFile != null) {
+          source = config.opencode.configFile;
+        };
         systemd.tmpfiles.rules = [
           # `-` вместо режима: не трогать права существующих каталогов (тот же
           # урок, что у mountParents на хосте).
           "d ${home}/.config - ${cfg.user} users -"
+          # CLAUDE.md хоста (глобальные инструкции), только для чтения:
+          # `agent-vm up` копирует его в host-share. Нет файла на хосте --
+          # ссылка битая, claude считает, что CLAUDE.md нет.
+          "L+ ${claudeDir}/CLAUDE.md - - - - /mnt/host-share/claude/CLAUDE.md"
+        ] ++ lib.optionals (config.opencode.configFile != null) [
           "d ${home}/.config/opencode - ${cfg.user} users -"
           "L+ ${home}/.config/opencode/opencode.json - - - - /etc/opencode/opencode.json"
         ];
@@ -705,7 +770,8 @@ in
               readOnly = true;
             }
             {
-              # authorized_keys + отфильтрованный gitconfig (agent-vm up).
+              # authorized_keys, отфильтрованный gitconfig, пароль ttyd и
+              # копия CLAUDE.md хоста (agent-vm up).
               tag = "host-share";
               source = "${stateDir}/share";
               mountPoint = "/mnt/host-share";
@@ -766,7 +832,46 @@ in
         };
         # Всё достижимо только с моста; файрвол гостя по-прежнему закрывает все
         # порты, кроме служебных.
-        networking.firewall.allowedTCPPorts = [ 22 ] ++ builtins.attrValues forwards;
+        # Для сервисов за проверкой Host открыт только порт nginx (+10000), сам
+        # сервис с моста недостижим.
+        networking.firewall.allowedTCPPorts = [ 22 ] ++ lib.mapAttrsToList guestPort forwards;
+
+        # Проверка заголовка Host перед kandev/ttyd (см. guardOffset выше).
+        # Сервер по умолчанию отвечает 403 на любой другой Host; «свой» сервер
+        # проксирует на loopback, с WebSocket (терминал, живые обновления
+        # kandev) и без буферизации/лимитов -- это локальный канал, а не
+        # публичный сайт. Сервису передаётся Host = <проверенное имя>:<порт на
+        # хосте> -- то, что видит браузер: ttyd/kandev сверяют с ним Origin.
+        # Не $http_host: его отвергает проверка конфига (gixy, host_spoofing),
+        # а $host здесь уже ограничен server_name.
+        services.nginx = {
+          enable = true;
+          virtualHosts = {
+            "agent-vm-reject" = {
+              default = true;
+              listen = lib.mapAttrsToList (_: p: { addr = "0.0.0.0"; port = p + guardOffset; }) guarded;
+              locations."/".return = "403";
+            };
+          } // lib.mapAttrs'
+            (name: p: lib.nameValuePair "agent-vm-guard-${name}" {
+              serverName = "127.0.0.1";
+              serverAliases = [ "localhost" ];
+              listen = [{ addr = "0.0.0.0"; port = p + guardOffset; }];
+              locations."/" = {
+                proxyPass = "http://127.0.0.1:${toString p}";
+                proxyWebsockets = true;
+                extraConfig = ''
+                  proxy_set_header Host $host:${toString p};
+                  proxy_read_timeout 1d;
+                  proxy_send_timeout 1d;
+                  proxy_buffering off;
+                  proxy_request_buffering off;
+                  client_max_body_size 0;
+                '';
+              };
+            })
+            guarded;
+        };
 
         virtualisation.docker = {
           enable = true;
@@ -831,11 +936,26 @@ in
           authorizedKeysFiles = [ "/mnt/host-share/authorized_keys" ];
         };
 
-        # Таймзона exit-ноды прокси (modules/nixos/exit-identity.nix): трафик VM
-        # выходит через тот же Throne, и браузер агента (Playwright) не должен
-        # показывать московское время при финском IP. Меняется вся VM -- она
-        # одноразовая и отдельных "московских" программ в ней нет.
-        time.timeZone = config.exitIdentity.timezone;
+        # Таймзона VM -- опция agentVm.timezone (hosts/common.nix задаёт в ней
+        # зону exit-ноды прокси). Меняется вся VM -- она одноразовая и
+        # отдельных «местных» программ в ней нет.
+        time.timeZone = cfg.timezone;
+
+        # Свой GitHub/ssh у агента (2026-11-13): если в agent-secrets лежит
+        # ssh/id_ed25519, git/ssh в VM ходят с НИМ (ключ отдельного аккаунта
+        # агента, а не ваш -- ваш агент SSH из Bitwarden в VM не пробрасывается).
+        # У VM нет маршрута наружу, только HTTP-прокси, поэтому ssh идёт через
+        # CONNECT (socat PROXY); прокси фильтрует адрес как для любого другого
+        # соединения. Если провайдер режет 22-й порт -- в remote использовать
+        # ssh.github.com:443. accept-new: агент неинтерактивен, а known_hosts
+        # лежит на диске VM и при смене ключа хоста ssh всё равно откажет.
+        programs.ssh.extraConfig = ''
+          Host *
+            ProxyCommand ${pkgs.socat}/bin/socat - PROXY:${hostIp}:%h:%p,proxyport=${toString proxyPort}
+            IdentityFile ${secretsDir}/ssh/id_ed25519
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+        '';
 
         # Обычным бинарникам Linux (среды выполнения mise, пакеты npm с
         # готовыми бинарниками) на NixOS нужен динамический загрузчик: та же
@@ -915,20 +1035,53 @@ in
         # - GOFLAGS=-modcacherw: файлы кэша модулей доступны на запись, поэтому
         #   их можно удалять без chmod.
         # - git по ssh: в VM нет ключа; сказать об этом вместо ошибки ssh.
+        # Ревью 2026-11-13, два изменения:
+        # - GEM_HOME отдельный на каждую версию Ruby (каталог gems/<версия>):
+        #   один общий каталог смешивал нативные расширения, собранные под
+        #   разные ABI (pg/nokogiri под 2.5.1 грузил Ruby 3.x -> LoadError), а
+        #   заглушки в bin перетирали друг друга. Версия берётся у mise для
+        #   ТЕКУЩЕГО каталога в момент подключения файла: агенты запускаются
+        #   как `cd <проект> && . env.sh && ...`, так что это версия проекта.
+        #   Шаблон mise `{{ tools.ruby.version }}` в [env] не подошёл: без
+        #   активного Ruby он роняет КАЖДЫЙ вызов mise ("Field `ruby` is not
+        #   defined", проверено). Ранее поставленные gems из общего каталога
+        #   ~/.local/state/gems нужно один раз поставить заново.
+        # - файл идемпотентен: его подключают несколько раз в одном дереве
+        #   процессов (extraInit, ssh-префикс agent-vm, kandev, dsh), и PATH с
+        #   GOFLAGS росли с каждым проходом. Сторож AGENT_VM_ENV пропускает
+        #   повтор; часть про gems выполняется каждый раз (версия Ruby зависит
+        #   от каталога), но PATH дополняет только новым путём.
+        # - git по ssh: сообщение «недоступно» только когда у агента нет
+        #   своего ключа (agent-secrets/ssh/id_ed25519, см. programs.ssh выше);
+        #   GH_TOKEN -- токен GitHub-аккаунта агента, если он положен.
         environment.etc."agent-vm/env.sh".text = ''
           export MISE_DATA_DIR=${home}/.local/share/mise-vm
           ${lib.optionalString cfg.miseInstalls "export MISE_SHARED_INSTALL_DIRS=${miseInstalls}"}
-          export GEM_HOME=${home}/.local/state/gems
-          export GEM_PATH="$GEM_HOME:"
-          export PATH="${claudeCode}/bin:${home}/.local/share/mise-vm/shims:$GEM_HOME/bin:${home}/.local/bin:$PATH:${npmPrefix}/bin"
           export MISE_TRUSTED_CONFIG_PATHS=${lib.escapeShellArg (lib.concatStringsSep ":" (map (m: m.path) cfg.mounts ++ [ "${home}/.kandev" ]))}
           export MISE_GO_SET_GOROOT=false
           unset GOROOT
-          export GOFLAGS="-modcacherw''${GOFLAGS:+ $GOFLAGS}"
-          export CPATH=/run/current-system/sw/include
-          export LIBRARY_PATH=/run/current-system/sw/lib
-          export PKG_CONFIG_PATH=/run/current-system/sw/lib/pkgconfig:/run/current-system/sw/share/pkgconfig
-          export GIT_SSH_COMMAND='echo "git over ssh is not available in the agent VM: fetch/pull/push are done on the host" >&2; false'
+          _agent_ruby=$(${pkgs.mise}/bin/mise current ruby 2>/dev/null | head -n1 | cut -d' ' -f1) || true
+          export GEM_HOME=${home}/.local/state/gems/''${_agent_ruby:-system}
+          export GEM_PATH="$GEM_HOME:"
+          unset _agent_ruby
+          case ":$PATH:" in *":$GEM_HOME/bin:"*) ;; *) PATH="$GEM_HOME/bin:$PATH" ;; esac
+          if [ -z "''${AGENT_VM_ENV:-}" ]; then
+            export AGENT_VM_ENV=1
+            PATH="${claudeCode}/bin:${home}/.local/share/mise-vm/shims:${home}/.local/bin:$PATH:${npmPrefix}/bin"
+            export GOFLAGS="-modcacherw''${GOFLAGS:+ $GOFLAGS}"
+            export CPATH=/run/current-system/sw/include
+            export LIBRARY_PATH=/run/current-system/sw/lib
+            export PKG_CONFIG_PATH=/run/current-system/sw/lib/pkgconfig:/run/current-system/sw/share/pkgconfig
+          fi
+          export PATH
+          if [ -r ${secretsDir}/ssh/id_ed25519 ]; then
+            unset GIT_SSH_COMMAND
+          else
+            export GIT_SSH_COMMAND='echo "git over ssh is not available in the agent VM: no agent key in ~/.config/agent-secrets/ssh (fetch/pull/push are done on the host)" >&2; false'
+          fi
+          if [ -z "''${GH_TOKEN:-}" ] && [ -r ${secretsDir}/gh-token ]; then
+            GH_TOKEN=$(cat ${secretsDir}/gh-token) && export GH_TOKEN
+          fi
         '';
         environment.extraOutputsToInstall = [ "dev" ];
         environment.pathsToLink = [ "/include" "/lib/pkgconfig" "/share/pkgconfig" ];
@@ -957,33 +1110,41 @@ in
         };
 
         # ---- Postgres + Redis, подняты с самой загрузки ------------------
-        # Нативные службы NixOS (в agent-sandbox их приходится запускать
-        # вручную, в её контейнере нет systemd). Только loopback; роль
-        # `postgres` без пароля, как в песочнице и в
+        # Обычные контейнеры в Docker самой VM (2026-11-13, просьба: «вытащим
+        # из системных, просто контейнерами»), а не службы NixOS: те же образы,
+        # что у проектов в docker-compose, версия меняется строкой `image`,
+        # рядом с контейнерами агентов (`docker ps`, `docker logs postgres`).
+        # Запускает их systemd (oci-containers: юниты docker-postgres /
+        # docker-redis, перезапуск при сбое -- образ тянется через прокси,
+        # который при загрузке может быть ещё не готов).
+        # Только loopback VM; роль `postgres` без пароля, как на хосте в
         # modules/nixos/dev-databases.nix: у VM нет других пользователей, а
-        # единственный путь внутрь -- ключ хоста. Postgres 16, как в
-        # dev-databases.nix (смена мажорной версии = новый каталог кластера в
-        # /var/lib/postgresql/<major>, старый остаётся; переносить данные через
-        # pg_upgrade/dump).
-        services.postgresql = lib.mkIf cfg.services {
-          enable = true;
-          package = pkgs.postgresql_16;
-          enableTCPIP = false; # listen_addresses ниже говорит об этом явно
-          settings.listen_addresses = lib.mkForce "127.0.0.1";
-          authentication = lib.mkForce ''
-            local all all trust
-            host all all 127.0.0.1/32 trust
-          '';
+        # единственный путь внутрь -- ключ хоста.
+        # Данные -- на тех же дисках postgres.img / redis.img, в подкаталогах
+        # docker/: uid внутри образов (999) не совпадает с прежними службами
+        # NixOS, поэтому старые каталоги (/var/lib/postgresql/16,
+        # /var/lib/redis-agent/*.rdb) остаются рядом нетронутыми и САМИ не
+        # переносятся -- перенос через pg_dumpall/restore (docs/AGENT-VM.md).
+        virtualisation.oci-containers = lib.mkIf cfg.services {
+          backend = "docker";
+          containers.postgres = {
+            image = "docker.io/library/postgres:16";
+            environment.POSTGRES_HOST_AUTH_METHOD = "trust";
+            volumes = [ "/var/lib/postgresql/docker:/var/lib/postgresql/data" ];
+            ports = [ "127.0.0.1:5432:5432" ];
+          };
+          # AOF + снимок RDB: перезапуск не должен терять очередь.
+          containers.redis = {
+            image = "docker.io/library/redis:7";
+            cmd = [ "redis-server" "--appendonly" "yes" "--save" "60" "1" ];
+            volumes = [ "/var/lib/redis-agent/docker:/data" ];
+            ports = [ "127.0.0.1:6379:6379" ];
+          };
         };
-        # Назван "agent", чтобы каталог состояния был /var/lib/redis-agent (диск
-        # выше). AOF + снимок RDB: перезапуск не должен терять очередь.
-        services.redis.servers.agent = lib.mkIf cfg.services {
-          enable = true;
-          bind = "127.0.0.1";
-          port = 6379;
-          appendOnly = true;
-          save = [ [ 60 1 ] ];
-        };
+        # Диски данных должны быть смонтированы раньше контейнеров, иначе
+        # docker создал бы каталоги томов в tmpfs корня.
+        systemd.services.docker-postgres.unitConfig.RequiresMountsFor = lib.mkIf cfg.services [ "/var/lib/postgresql" ];
+        systemd.services.docker-redis.unitConfig.RequiresMountsFor = lib.mkIf cfg.services [ "/var/lib/redis-agent" ];
 
         environment.systemPackages = with pkgs; [
           git curl jq ripgrep fd tmux vim gnumake gcc nodejs mise
@@ -996,6 +1157,8 @@ in
           # нативных gem'ов/аддонов npm (ruby, node-gyp, pg, ...), клиенты для
           # баз данных внутри VM и повседневные инструменты.
           pkg-config openssl zlib readline libyaml libffi libxml2 libxslt
+          # postgresql_16/redis здесь -- только клиенты (psql, pg_dump,
+          # redis-cli); сами серверы -- контейнеры (oci-containers выше).
           cmake go sqlite postgresql_16 redis
           wget unzip zip file less tree htop lsof bind.dnsutils
           # ТОТ ЖЕ пакет-обёртка, что на хосте (claude, claude-sync, ai):
@@ -1028,18 +1191,47 @@ in
           fzf yq-go bat btop
         ];
 
-        # Терминал в браузере. --check-origin: страница в браузере пользователя
-        # не должна мочь открыть к нему websocket с записью
-        # (межсайтовый перехват WebSocket); проброс с хоста -- обычный
-        # 127.0.0.1, поэтому Origin легитимной вкладки совпадает с Host.
+        # Терминал в браузере. Три слоя (ревью 2026-11-13):
+        # - слушает только loopback гостя; снаружи к нему ведёт nginx с
+        #   проверкой Host (services.nginx выше) -- защита от DNS rebinding;
+        # - --check-origin: страница другого сайта не откроет к нему websocket
+        #   с записью (межсайтовый перехват WebSocket);
+        # - --credential (basic auth): 127.0.0.1:<порт> на хосте доступен
+        #   любому локальному процессу и контейнеру, а это оболочка в VM.
+        #   Пароль создаёт `agent-vm up` в host-share и печатает `agent-vm
+        #   urls`; пока файла нет (VM запущена мимо `agent-vm up`), терминал
+        #   работает без пароля.
         systemd.services.ttyd = {
           wantedBy = [ "multi-user.target" ];
           after = [ "network.target" ];
           serviceConfig = {
             User = cfg.user;
             WorkingDirectory = home;
-            ExecStart = "${pkgs.ttyd}/bin/ttyd --writable --check-origin --port ${toString forwards.terminal} ${pkgs.bashInteractive}/bin/bash -l";
+            ExecStart = pkgs.writeShellScript "ttyd-start" ''
+              args=()
+              cred=/mnt/host-share/ttyd-credential
+              if [ -s "$cred" ]; then args+=(--credential "$(${pkgs.coreutils}/bin/cat "$cred")"); fi
+              exec ${pkgs.ttyd}/bin/ttyd --writable --check-origin --interface lo \
+                --port ${toString forwards.terminal} "''${args[@]}" ${pkgs.bashInteractive}/bin/bash -l
+            '';
             Restart = "on-failure";
+          };
+        };
+
+        # Скилы из плагинов Claude (смонтированы с хоста только для чтения) ->
+        # ~/.config/opencode/skills VM: иначе opencode, в том числе запущенный
+        # kandev, не видит ни одного скила (packages/opencode-skills-sync.nix).
+        # При загрузке, перед kandev; плагины, добавленные на хосте позже,
+        # доходят после `agent-vm down && up`.
+        systemd.services.opencode-skills-sync = {
+          wantedBy = [ "multi-user.target" ];
+          before = [ "kandev.service" "dsh-web.service" ];
+          unitConfig.RequiresMountsFor = [ home "${claudeDir}/plugins" ];
+          environment.HOME = home;
+          serviceConfig = {
+            Type = "oneshot";
+            User = cfg.user;
+            ExecStart = "${pkgs.callPackage ./packages/opencode-skills-sync.nix { }}/bin/opencode-skills-sync";
           };
         };
 
@@ -1202,26 +1394,24 @@ in
           timerConfig = { OnBootSec = "5min"; OnUnitActiveSec = "5min"; };
         };
 
-        # Агенты из npm в постоянный домашний каталог VM (~/.npm-global), с
-        # автообновлением (решение 2026-11-12: «всё по типу dsh, opencode,
-        # claude ставить с автообновлением»).
+        # Агенты из npm в постоянный домашний каталог VM (~/.npm-global).
+        # БЕЗ автообновления (2026-11-13, решение пользователя: «сам обновлю»;
+        # до этого был суточный таймер `npm install -g <пакет>@latest` --
+        # неприкреплённый код из npm, включая сторонний плагин с доступом к
+        # токену шлюза, обновлялся сам). Теперь:
+        # - agent-npm-install: при каждой загрузке ставит только НЕДОСТАЮЩЕЕ
+        #   (повтор каждые 30 с, пока прокси недоступен);
+        # - agent-npm-update: `<пакет>@latest`, запускается только руками --
+        #   `agent-vm update`. Не `npm update -g`: он трогал бы и закреплённый
+        #   dsh (его версия -- в dsh-install).
+        # Самообновление Claude Code выключено базовыми настройками
+        # (DISABLE_AUTOUPDATER, packages/claude-code.nix).
         # - Claude Code: двойник home.activation.claudeCodeNpm хоста
         #   (modules/home/mise.nix). Обёртка `claude` (claude-code.nix)
-        #   предпочитает $NPM_CONFIG_PREFIX/bin/claude; без этой установки VM
-        #   оставалась на неизменяемом пакете Nix (2.1.300 против 2.1.316 на
-        #   хосте, 2026-11-02).
-        # - opencode (2026-11-13): в VM его не было вовсе. Сначала v1
-        #   (opencode-ai 1.19.5, проверено: запрос к glm-5.2 через прокси
-        #   прошёл), в тот же день -- v2 (@opencode/cli; v1 удаляется, иначе
-        #   оба пакета делят бинарь `opencode`). Готовый бинарник под
-        #   linux-x64, запускается через nix-ld. Конфиг -- ~/.config/opencode
-        #   (ниже, у environment.etc).
-        # dsh здесь НЕ перечислен: его версия закреплена (dsh-install).
-        # Установка -- при каждой загрузке только недостающего (повтор каждые
-        # 30 с, пока прокси недоступен); обновление -- таймер раз в сутки,
-        # `npm install -g <пакет>@latest`, а не `npm update -g`: последний
-        # трогал бы и закреплённый dsh. Claude обновляется и сам -- двойное
-        # обновление безвредно.
+        #   предпочитает $NPM_CONFIG_PREFIX/bin/claude.
+        # - opencode v2 (@opencode/cli; v1 opencode-ai удаляется, иначе оба
+        #   пакета делят бинарь `opencode`). Готовый бинарник под linux-x64,
+        #   запускается через nix-ld. Конфиг -- ~/.config/opencode (выше).
         systemd.services.agent-npm-install = {
           wantedBy = [ "multi-user.target" ];
           after = [ "network.target" ];
@@ -1233,7 +1423,11 @@ in
             User = cfg.user;
             Restart = "on-failure";
             RestartSec = 30;
-            ExecStart = pkgs.writeShellScript "agent-npm-install" (lib.concatStrings (lib.mapAttrsToList
+            # set -eu (ревью 2026-11-13): без него неудачный `npm install`
+            # не ронял юнит (последняя команда скрипта -- `... || true`), и
+            # повтора через 30 с не было: opencode отсутствовал до следующей
+            # загрузки.
+            ExecStart = pkgs.writeShellScript "agent-npm-install" ("set -eu\n" + lib.concatStrings (lib.mapAttrsToList
               (_: pkg: ''
                 [ -d "${npmPrefix}/lib/node_modules/${pkg}" ] || npm install -g ${pkg}
               '')
@@ -1258,6 +1452,7 @@ in
               '');
           };
         };
+        # Только по требованию (`agent-vm update`), таймера нет.
         systemd.services.agent-npm-update = {
           after = [ "network.target" "agent-npm-install.service" ];
           path = [ pkgs.bash pkgs.nodejs ];
@@ -1267,12 +1462,6 @@ in
             User = cfg.user;
             ExecStart = "${pkgs.nodejs}/bin/npm install -g ${lib.concatMapStringsSep " " (p: "${p}@latest") (lib.attrValues npmAgents)}";
           };
-        };
-        systemd.timers.agent-npm-update = {
-          wantedBy = [ "timers.target" ];
-          # OnBootSec: VM обычно живёт меньше суток, без него таймер почти
-          # никогда бы не срабатывал.
-          timerConfig = { OnBootSec = "15min"; OnUnitActiveSec = "1d"; };
         };
 
         systemd.services.dsh-web = {
@@ -1318,7 +1507,7 @@ in
     systemd.services = lib.mapAttrs'
       (name: port: lib.nameValuePair "agent-vm-fwd-${name}" {
         serviceConfig = {
-          ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${guestIp}:${toString port}";
+          ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${guestIp}:${toString (guestPort name port)}";
           DynamicUser = true;
           PrivateTmp = true;
         };
