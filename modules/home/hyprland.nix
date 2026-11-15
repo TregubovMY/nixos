@@ -66,7 +66,7 @@
 # ~/.config/hypr/hyprland.lua по-прежнему выполняет `systemctl --user start
 # hyprland-session.target`; когда UWSM уже владеет graphical-session.target,
 # BindsTo ничего не делает, юнит просто должен существовать.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, localInput, ... }:
 {
   # сам quickshell приходит из собственного модуля programs.quickshell у
   # home-manager (подтверждено наличие в закреплённой ревизии home-manager
@@ -309,9 +309,26 @@
   # XDG_SCREENSHOTS_DIR не входит в спецификацию xdg-user-dirs, но grimblast
   # (единственный читатель здесь) его учитывает, и это держит сам ~/Pictures
   # чистым.
-  xdg.configFile."user-dirs.dirs".text = ''
-    XDG_PICTURES_DIR="$HOME/Pictures"
-    XDG_SCREENSHOTS_DIR="$HOME/Pictures/Screenshots"
+  # (Ревью 2026-11-13) Раньше это был файл home-manager (ссылка в store только
+  # для чтения, в ней лишь эти две строки): на машине, где xdg-user-dirs уже
+  # создал свой user-dirs.dirs, активация падала на «would be clobbered», а
+  # остальные каталоги (DOWNLOAD/DOCUMENTS/...) оставались неопределёнными.
+  # Теперь activation дописывает/правит только две наши строки в обычном
+  # файле, остальное содержимое не трогает.
+  home.activation.userDirs = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    f="$HOME/.config/user-dirs.dirs"
+    # Осталась ссылка в store от прежней схемы -- заменить обычным файлом.
+    if [ -L "$f" ]; then rm -f "$f"; fi
+    mkdir -p "$HOME/.config" "$HOME/Pictures/Screenshots"
+    touch "$f"
+    for kv in 'XDG_PICTURES_DIR="$HOME/Pictures"' 'XDG_SCREENSHOTS_DIR="$HOME/Pictures/Screenshots"'; do
+      k="''${kv%%=*}"
+      if grep -q "^$k=" "$f"; then
+        ${pkgs.gnused}/bin/sed -i "s|^$k=.*|$kv|" "$f"
+      else
+        printf '%s\n' "$kv" >> "$f"
+      fi
+    done
   '';
   # swappy читает собственный конфиг и без save_dir сохраняет в $HOME.
   # Bitwarden не появлялся в трее, хотя «Enable tray icon» включён
@@ -440,7 +457,38 @@
   # он выполняется ровно один раз и никогда поверх настройки, сделанной вручную.
   # Сбой лишь предупреждает: сломанная activation заблокировала бы весь
   # nixos-rebuild.
-  home.activation.dmsBootstrap = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  # Настройки DMS, сделанные в его интерфейсе, -> новая машина (просьба
+  # 2026-11-13: «настроил через интерфейс, чтобы не делать это второй раз»).
+  # Почему не `programs.dank-material-shell.settings`: эта опция делает
+  # ~/.config/DankMaterialShell/settings.json симлинком в store только для
+  # чтения, и интерфейс DMS больше не может сохранить ни одной настройки --
+  # именно на этом интеграция «через конфиг» и не получалась. Здесь файл
+  # остаётся обычным, доступным на запись: activation лишь КЛАДЁТ заготовку,
+  # когда файла ещё нет (свежая установка), и никогда не перезаписывает
+  # существующий.
+  # - ./dms/settings.json -- снимок настроек интерфейса (панель, виджеты,
+  #   таймауты, скругления). Обновить снимок после правок в интерфейсе:
+  #   `make dms-save`, затем коммит.
+  # - session.json (обои, ночной режим, координаты погоды) -- личное и про
+  #   конкретную машину, поэтому берётся из ЛОКАЛЬНЫХ настроек
+  #   (~/.config/nixos-local/dms-session.json, если он там есть); `make
+  #   dms-save` обновляет и его, без истории поиска лаунчера.
+  # Раскладку мониторов (hypr/dms/outputs.lua) не переносим: она своя у
+  # каждой машины.
+  home.activation.dmsSeed = lib.hm.dag.entryBefore [ "dmsBootstrap" ] ''
+    seed() { # <заготовка> <куда>
+      if [ ! -e "$2" ]; then
+        mkdir -p "$(dirname "$2")"
+        install -m644 "$1" "$2"
+      fi
+    }
+    seed ${./dms/settings.json} "$HOME/.config/DankMaterialShell/settings.json"
+    ${lib.optionalString (builtins.pathExists (localInput + "/dms-session.json")) ''
+      seed ${localInput + "/dms-session.json"} "$HOME/.local/state/DankMaterialShell/session.json"
+    ''}
+  '';
+
+  home.activation.dmsBootstrap = lib.hm.dag.entryAfter [ "writeBoundary" "dmsSeed" ] ''
     if [ ! -d "$HOME/.config/hypr/dms" ]; then
       echo "dms setup: first run, deploying DMS Hyprland/Ghostty config"
       if ! printf '2\n1\n1\ny\n' | ${config.programs.dank-material-shell.package}/bin/dms setup \
@@ -579,6 +627,12 @@ hl.config({
   -- clear_crashed_lockscreen().
   misc = {
     allow_session_lock_restore = true,
+    -- Клик по уведомлению или по значку в трее -> переключиться на окно, даже
+    -- если оно на другом рабочем столе (просьба 2026-11-13). По умолчанию
+    -- (false) Hyprland на запрос активации от приложения (xdg-activation) лишь
+    -- помечает окно «срочным» -- подсветка рабочего стола в панели, а
+    -- переходить приходилось руками. Вики Hyprland, Variables -> Misc.
+    focus_on_activate = true,
   },
 })
 -- NIXOS-MANAGED INPUT BLOCK END
