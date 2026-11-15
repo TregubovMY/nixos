@@ -25,7 +25,12 @@
 # /var/lib/dms-greeter) -- объявлять здесь для этого больше ничего не нужно.
 { config, lib, pkgs, ... }:
 let
-  cfg = config.services.displayManager.dms-greeter;
+  # Опция в nixpkgs переименована dms-greeter -> dux-greeter (ревизия d5cc683,
+  # обновление 2026-11-15; старое имя ещё работает, но с предупреждением).
+  # Переименован только путь опции: бинарь `dms-greeter`, пользователь, служба
+  # PAM и каталог /var/lib/dms-greeter в модуле остались прежними (сверено по
+  # nixos/modules/services/display-managers/dux-greeter.nix).
+  cfg = config.services.displayManager.dux-greeter;
   user = config.mainUser;
   home = config.users.users.${user}.home;
   cursor = config.home-manager.users.${user}.home.pointerCursor;
@@ -87,7 +92,7 @@ in
   # плюс `-C <наш .lua>`. Через опцию compositor.customConfig этого не сделать:
   # модуль пишет её в файл БЕЗ расширения, и greeter считает его конфигом
   # старого синтаксиса. При обновлении nixpkgs сверять с
-  # nixos/modules/services/display-managers/dms-greeter.nix.
+  # nixos/modules/services/display-managers/dux-greeter.nix.
   services.greetd.settings.default_session.command = lib.mkForce (toString (pkgs.writeShellScript "dms-greeter-start" ''
     export PATH=$PATH:${lib.makeBinPath [ cfg.quickshell.package config.programs.hyprland.package pkgs.glib ]}
     exec ${cfg.package}/bin/dms-greeter --cache-dir ${cacheDir} --command hyprland -C ${greeterLua}
@@ -105,7 +110,7 @@ in
     fi
   '';
 
-  services.displayManager.dms-greeter = {
+  services.displayManager.dux-greeter = {
     enable = true;
     # Должно совпадать с `programs.<имя>.enable` -- programs.hyprland.enable
     # задан в modules/nixos/hyprland.nix; модуль сам проверяет это assert'ом.

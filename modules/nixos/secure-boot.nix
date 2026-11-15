@@ -25,7 +25,12 @@
 { lib, pkgs, ... }:
 {
   boot.loader.systemd-boot.enable = lib.mkForce false;
-  boot.initrd.systemd.enable = true;
+  # boot.initrd.systemd.enable здесь БОЛЬШЕ НЕ задаётся (обновление nixpkgs
+  # 2026-11-15, ревизия d5cc683): скриптовый initrd из NixOS удалён, initrd на
+  # systemd -- единственный, а сама опция стала ошибкой вычисления ("no longer
+  # has any effect; please remove it. Scripted initrd has been removed"). То,
+  # ради чего она здесь стояла (запрос разблокировки LUKS, см. комментарии в
+  # заголовке и в disko-luks-btrfs.nix), теперь гарантирует сам nixpkgs.
   # Сегодня для lanzaboote это ни на что не влияет (он сам ставит подписанный
   # загрузчик через boot.loader.external, а не вызывая bootctl/efibootmgr,
   # так что на хосте с lanzaboote это никто не читает — проверено по

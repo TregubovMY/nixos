@@ -10,7 +10,12 @@
 {
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
-  boot.initrd.systemd.enable = true;
+  # boot.initrd.systemd.enable здесь БОЛЬШЕ НЕ задаётся (обновление nixpkgs
+  # 2026-11-15, ревизия d5cc683): скриптовый initrd из NixOS удалён, initrd на
+  # systemd -- единственный, а сама опция стала ошибкой вычисления ("no longer
+  # has any effect; please remove it. Scripted initrd has been removed"). То,
+  # ради чего она здесь стояла (запрос разблокировки LUKS, см. комментарии в
+  # заголовке и в disko-luks-btrfs.nix), теперь гарантирует сам nixpkgs.
 
   # Ограничить число generations, которые остаются загрузочными пунктами
   # в меню systemd-boot -- без этого еженедельный nix.gc (nix-settings.nix)

@@ -45,7 +45,10 @@
     {
       imports = [ ./common/lanzaboote.nix ];
 
-      boot.initrd.systemd.enable = true;
+      # Наше отступление от апстримной копии (2026-11-15): здесь стояло
+      # `boot.initrd.systemd.enable = true;`. В nixpkgs d5cc683 скриптовый
+      # initrd удалён, опция даёт ошибку вычисления, а initrd на systemd --
+      # единственный вариант, так что тест по-прежнему проверяет именно его.
     };
 
   testScript =

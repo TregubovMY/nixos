@@ -31,7 +31,7 @@
 # загрузки; скрипт печатает оставшиеся шаги.
 set -euo pipefail
 
-DISKO_REV="ff8702b4de27f72b4c78573dfb89ec74e36abdf1"
+DISKO_REV="1dd30c29c88d99ce295f15e27f93c49bc5fbae07"
 NIX_CONFIG='experimental-features = nix-command flakes'
 export NIX_CONFIG
 
