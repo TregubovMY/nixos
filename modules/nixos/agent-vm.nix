@@ -668,11 +668,14 @@ in
             # v2 (@opencode/cli), не v1 (opencode-ai) -- 2026-11-13, как на хосте
             # (modules/home/mise.nix, opencodeNpm).
             opencode = "@opencode/cli";
-            # Плагин моделей шлюза для opencode.json -- заранее, а не установкой
-            # самого opencode при первом запуске (почему -- modules/home/mise.nix,
-            # opencodeNpm). Ключ здесь не бинарь, но и бинаря у плагина нет.
-            opencode-plugin-litellm = "opencode-plugin-litellm";
           };
+          # Плагин моделей шлюза для opencode.json -- заранее, а не установкой
+          # самого opencode при первом запуске (почему -- modules/home/mise.nix,
+          # opencodeNpm). Отдельно от npmAgents: его версия закреплена
+          # (opencode.litellmPluginVersion, modules/nixos/opencode.nix), и
+          # `agent-vm update` его не трогает.
+          litellmPlugin = "opencode-plugin-litellm";
+          litellmPluginVersion = config.opencode.litellmPluginVersion;
           # dsh web отказывается от не-loopback --host ("would expose remote code
           # execution to the network"), поэтому слушает 127.0.0.1:3081, а socat
           # выставляет его на 0.0.0.0:3080 для проброса порта хоста;
@@ -1125,17 +1128,23 @@ in
         # NixOS, поэтому старые каталоги (/var/lib/postgresql/16,
         # /var/lib/redis-agent/*.rdb) остаются рядом нетронутыми и САМИ не
         # переносятся -- перенос через pg_dumpall/restore (docs/AGENT-VM.md).
+        # Образы закреплены по digest (ревью 2026-11-15): тег `16`/`7` плавающий,
+        # и на пустом docker.img VM молча получила бы другой образ. Тег в
+        # ссылке оставлен для читаемости, движок берёт именно digest (16.16 и
+        # 7.4.12 на 2026-11-15). Обновить: `docker pull postgres:16`, затем
+        # `docker image inspect --format '{{index .RepoDigests 0}}' postgres:16`
+        # и вписать сюда и в modules/nixos/dev-databases.nix.
         virtualisation.oci-containers = lib.mkIf cfg.services {
           backend = "docker";
           containers.postgres = {
-            image = "docker.io/library/postgres:16";
+            image = "docker.io/library/postgres:16@sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f";
             environment.POSTGRES_HOST_AUTH_METHOD = "trust";
             volumes = [ "/var/lib/postgresql/docker:/var/lib/postgresql/data" ];
             ports = [ "127.0.0.1:5432:5432" ];
           };
           # AOF + снимок RDB: перезапуск не должен терять очередь.
           containers.redis = {
-            image = "docker.io/library/redis:7";
+            image = "docker.io/library/redis:7@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90";
             cmd = [ "redis-server" "--appendonly" "yes" "--save" "60" "1" ];
             volumes = [ "/var/lib/redis-agent/docker:/data" ];
             ports = [ "127.0.0.1:6379:6379" ];
@@ -1432,6 +1441,12 @@ in
                 [ -d "${npmPrefix}/lib/node_modules/${pkg}" ] || npm install -g ${pkg}
               '')
               npmAgents)
+              # Закреплённая версия плагина: ставится, когда установленная
+              # отличается (в том числе после смены версии в конфигурации).
+              + ''
+                have=$(${pkgs.jq}/bin/jq -r .version "${npmPrefix}/lib/node_modules/${litellmPlugin}/package.json" 2>/dev/null || true)
+                [ "$have" = ${lib.escapeShellArg litellmPluginVersion} ] || npm install -g ${litellmPlugin}@${lib.escapeShellArg litellmPluginVersion}
+              ''
               # Переход opencode v1 -> v2 на уже работающей VM (2026-11-13).
               + ''
                 if [ -d "${npmPrefix}/lib/node_modules/opencode-ai" ]; then

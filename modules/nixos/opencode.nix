@@ -27,6 +27,19 @@ let
   file = localInput + "/opencode.json";
 in
 {
+  # Версия плагина моделей закреплена (ревью 2026-11-15): это сторонний пакет
+  # npm, который читает токен шлюза, а ставился он как `@latest` -- любая новая
+  # публикация автора попадала бы на машину при первой установке или
+  # `make agents-update`. Теперь ставится ровно эта версия и на хосте
+  # (modules/home/mise.nix), и в VM (agent-vm.nix); при расхождении
+  # переустанавливается. Обновить: посмотреть изменения в репозитории плагина,
+  # поменять число здесь, `make switch` (VM: + `agent-vm down && agent-vm up`).
+  options.opencode.litellmPluginVersion = lib.mkOption {
+    type = lib.types.str;
+    default = "1.10.0";
+    description = "Pinned version of the opencode-plugin-litellm npm package (host and agent VM).";
+  };
+
   options.opencode.configFile = lib.mkOption {
     type = lib.types.nullOr lib.types.path;
     default = if builtins.pathExists file then file else null;

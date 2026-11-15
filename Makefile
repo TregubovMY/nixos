@@ -67,9 +67,11 @@ switch:
 
 # Агенты из npm на ХОСТЕ (~/.npm-global): автообновление выключено
 # (2026-11-13), обновляются только этой целью. В VM -- `agent-vm update`.
+# Плагина opencode-plugin-litellm здесь нет намеренно: его версия закреплена
+# (opencode.litellmPluginVersion в modules/nixos/opencode.nix), ставит её switch.
 agents-update:
 	mise exec node@lts -- npm install -g --prefix "$(HOME)/.npm-global" \
-		@anthropic-ai/claude-code@latest @opencode/cli@latest opencode-plugin-litellm@latest
+		@anthropic-ai/claude-code@latest @opencode/cli@latest
 
 disko-test:
 	nix build .#checks.$(SYSTEM).disko-luks-btrfs -L

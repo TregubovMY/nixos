@@ -1,7 +1,7 @@
 # mise -- менеджер версий для ruby/node и прочего, версии берутся из
 # .tool-versions каждого проекта, а не зашиты здесь (system-plan.md §5.3) --
 # VM агентов монтирует его установки только для чтения (agentVm.miseInstalls).
-{ pkgs, lib, ... }:
+{ pkgs, lib, osConfig, ... }:
 let
   # Бэкенд ruby-build у mise компилирует закреплённые Ruby из исходников
   # (предкомпилированные бинарники он поставляет только для node/python/go,
@@ -195,9 +195,13 @@ in
     # начинается заново -- в agent-vm она так ни разу и не завершилась
     # ("failed to refresh opencode model" в kandev). opencode.json ссылается на
     # каталог пакета через file://<домашний каталог>/... (`~` там не раскрывается).
-    if [ ! -d "$HOME/.npm-global/lib/node_modules/opencode-plugin-litellm" ]; then
+    # Версия закреплена (opencode.litellmPluginVersion, modules/nixos/opencode.nix):
+    # ставится заново, когда установленная отличается от неё.
+    plugin_want=${lib.escapeShellArg osConfig.opencode.litellmPluginVersion}
+    plugin_have=$(${pkgs.jq}/bin/jq -r .version "$HOME/.npm-global/lib/node_modules/opencode-plugin-litellm/package.json" 2>/dev/null || true)
+    if [ "$plugin_have" != "$plugin_want" ]; then
       run ${pkgs.mise}/bin/mise exec node@lts -- \
-        npm install -g --prefix "$HOME/.npm-global" opencode-plugin-litellm \
+        npm install -g --prefix "$HOME/.npm-global" "opencode-plugin-litellm@$plugin_want" \
         || echo "opencodeNpm: plugin install failed (opencode не увидит модели шлюза)" >&2
     fi
   '';
