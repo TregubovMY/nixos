@@ -51,16 +51,22 @@
       # opencode -- из npm (~/.npm-global, ставит modules/home/mise.nix,
       # opencodeNpm), не из nixpkgs: так же, как Claude Code, и сразу v2
       # (@opencode/cli). Здесь только команда-обёртка в системном PATH.
+      # Перед запуском -- скилы из плагинов Claude в каталог скилов opencode
+      # (packages/opencode-skills-sync.nix: без этого opencode их не видит).
       (writeShellScriptBin "opencode" ''
         oc="''${NPM_CONFIG_PREFIX:-$HOME/.npm-global}/bin/opencode"
         if [ ! -x "$oc" ]; then
-          echo "opencode: нет $oc -- поставьте: npm install -g --prefix ~/.npm-global @opencode/cli" >&2
+          echo "opencode: нет $oc -- поставьте: make agents-update (или npm install -g --prefix ~/.npm-global @opencode/cli)" >&2
           exit 127
         fi
+        ${callPackage ./packages/opencode-skills-sync.nix { }}/bin/opencode-skills-sync || true
         exec "$oc" "$@"
       '')
-      # CLI GitLab для MR/issues/pipelines на br.rnds.pro (ai-public/local/
-      # gitlab.md); хост задаётся GITLAB_HOST в modules/home/glab.nix, PAT
+      # GitHub CLI (2026-11-13): `gh auth login` один раз, токен -- в
+      # Bitwarden (README, «Секреты»). В VM агентов gh уже был.
+      gh
+      # CLI GitLab для MR/issues/pipelines корпоративного GitLab (хост -- GITLAB_HOST в локальных настройках; ai-public/local/
+      # gitlab.md); PAT
       # только на чтение вводится через `glab auth login` (Bitwarden, README).
       glab
       # Инструменты проектного шаблона (llm-dev-template): OpenSpec CLI, а
