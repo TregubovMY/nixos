@@ -83,9 +83,13 @@ let
     ask = [
       "Bash(git push:*)" "Bash(git reset --hard:*)" "Bash(git clean:*)"
       # Ревью 2026-11-02 (H4): docker/podman перенесены из allow в ask НА
-      # ХОСТЕ. У хоста rootful-сокет docker (podman.nix), а пользователь в
-      # его группе, так что `docker run --privileged -v /:/host` — это root, в
-      # обход запрета на sudo/nixos-rebuild. В VM они снова разрешены
+      # ХОСТЕ. Тогда у хоста был rootful-сокет docker, а пользователь -- в его
+      # группе: `docker run --privileged -v /:/host` давал root в обход запрета
+      # на sudo/nixos-rebuild. С 2026-11-13 сокет rootless (podman.nix), root
+      # через него не получить, но ask оставлен: эти команды идут МИМО
+      # песочницы Bash (excludedCommands в claude-managed.nix), а контейнер с
+      # `-v ~:/x` читает весь домашний каталог, включая то, что песочница
+      # закрывает (denyRead). В VM они снова разрешены
       # (modules/nixos/agent-vm.nix: контейнеры — её назначение, а её граница —
       # гипервизор), и там они убраны из списка ask.
       "Bash(podman:*)" "Bash(docker:*)" "Bash(docker-compose:*)"

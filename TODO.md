@@ -64,18 +64,44 @@
 
 ## После `make switch` (правки 2026-11-13, подробно — docs/REQUESTS.md)
 
-- [ ] До switch: если нужны базы VM — `agent-vm shell pg_dumpall > ~/vm-pg.sql`.
+- [x] Базы VM перенесены в контейнеры (2026-11-15, сделал пользователь).
 - [x] `make switch HOST=demiurge`, `agent-vm down && agent-vm up`, `agent-vm test` (2026-11-15: всё ok).
-- [ ] В VM: `agent-vm claude` → `/login` (у VM теперь свой логин).
-- [ ] Терминал VM в браузере спрашивает пароль (`agent-vm urls`); kandev открывается.
-- [ ] Экран входа: второй монитор повёрнут, курсор как в сессии.
-- [ ] Песочница Claude на хосте: `/sandbox` показывает «включена»; `nix flake check`,
-      `npm install`, `git push` работают.
-- [ ] docker-compose проекта работает через rootless-сокет (`echo $DOCKER_HOST`).
-- [ ] opencode в kandev видит скилы; `aiov` без аргументов запускается.
+- [x] В VM: `agent-vm claude` → `/login` (2026-11-15).
+- [x] opencode в kandev видит скилы (2026-11-15, подтвердил пользователь).
+- [x] Удалены `~/.local/share/claude-accounts` и копия репозитория после сбоя (2026-11-15).
+- [ ] Глазами, по мере работы: терминал VM в браузере спрашивает пароль, kandev
+      открывается; экран входа (второй монитор, курсор); клик по уведомлению;
+      docker-compose через rootless-сокет (`echo $DOCKER_HOST` после перелогина);
+      `aiov` без аргументов.
 - [ ] Обновить nixpkgs (`nix flake update nixpkgs`, отдельным коммитом) — пин от 2026-10-15.
-- [ ] Положить `~/.config/nixos-local/` в Bitwarden; удалить `~/.local/share/claude-accounts`,
-      когда старая сессия Claude закрыта.
+- [ ] Положить `~/.config/nixos-local/` в Bitwarden (единственная копия, в git её нет).
+
+## Ревью 2026-11-15 (подробно — docs/REQUESTS.md, строка от этой даты)
+
+- [ ] **Песочница Claude ломает работу в этом репозитории**: `nix flake check`/
+      `make check` из песочницы падают (`.gitmodules … Permission denied`: песочница
+      подкладывает в рабочий каталог заглушки-устройства `.gitmodules`, `.bashrc`,
+      `.mcp.json`…, libgit2 в nix на них спотыкается), а `git status` показывает
+      ложные изменения — тестовые ключи `secure-boot-test/fixtures/**/*.key|*.pem`
+      скрыты правилом `Read(./**/*.key)`. Решить: `allowRead` на каталог fixtures
+      и/или `nix flake check *`, `make check`, `make dry *` в `excludedCommands`
+      (`modules/nixos/claude-managed.nix`). До тех пор из песочницы не делать
+      `git add -A`.
+- [ ] **Группа `libvirtd` = root без пароля** (`hosts/common.nix`, extraGroups;
+      `qemu.runAsRoot = true`): тот же класс, что закрытый 2026-11-13 сокет podman.
+      Песочница Claude это закрывает, но не opencode на хосте, не скрипты npm, не
+      расширения IDE. Решить: убрать группу (virt-manager будет спрашивать пароль
+      через polkit) или принять риск. То же, слабее, — группа `input` (чтение всех
+      клавиатур любым процессом пользователя; нужна OSD Caps Lock в DMS).
+- [ ] **Общий `~/.claude/projects` с VM**: VM не только может подделать
+      транскрипт, но и (а) читает транскрипты ВСЕХ сессий хоста, включая проекты,
+      которые в неё не смонтированы, (б) пишет в `projects/*/memory/` — память
+      подгружается в каждую новую сессию хоста сама, без `--continue`. Решить:
+      делить только каталоги смонтированных проектов или вынести память хоста.
+- [ ] `nix.settings.fsync-store-paths = true` — после сбоя питания 2026-11-15
+      (40 пустых `.drv`); цена — медленнее запись в хранилище.
+- [ ] Закрепить версии: `opencode-plugin-litellm` (сторонний плагин с доступом к
+      токену шлюза ставится как `@latest`), образы `postgres:16`/`redis:7`.
 
 ## Отложено
 
