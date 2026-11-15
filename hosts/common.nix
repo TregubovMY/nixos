@@ -41,6 +41,18 @@ in
       default = false;
       description = "Set by local.example only: the real local settings are not applied.";
     };
+    # Машина, которая без локальных настроек неработоспособна (нет папок VM,
+    # корпоративных CA, идентичности git), ставит true в своём
+    # configuration.nix: тогда сборка с заготовкой -- ОШИБКА, а не
+    # предупреждение. Появилось 2026-11-15: за один день система трижды была
+    # переключена голым `nixos-rebuild` вместо `make switch`, предупреждение в
+    # выводе сборки каждый раз осталось незамеченным, а пропажа настроек
+    # всплывала позже («Author identity unknown», FAIL в agent-vm test).
+    required = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Fail the build when the real local settings are not applied (local.example stub in use).";
+    };
     dir = lib.mkOption {
       type = lib.types.str;
       default = "${config.users.users.${user}.home}/.config/nixos-local";
@@ -75,6 +87,11 @@ in
   ];
 
   config = {
+  assertions = [{
+    assertion = !(config.localConfig.required && config.localConfig.isExample);
+    message = "${config.networking.hostName} needs the local settings, but the flake input `local` is the local.example stub. Build with `make switch HOST=${config.networking.hostName}` / `make dry` / `make check` (they pass --override-input local path:~/.config/nixos-local), not bare nixos-rebuild. See flake.nix, inputs.local.";
+  }];
+
   # Появляется только после запуска bin/install-host на машине. Без него
   # хост всё равно вычисляется (так что `nix flake check` работает до
   # установки), но в initrd не будет настоящих драйверов накопителей — отсюда

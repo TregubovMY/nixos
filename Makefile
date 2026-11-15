@@ -14,7 +14,10 @@ SYSTEM := x86_64-linux
 # каждая цель подставляет его вместо заготовки local.example. Голый
 # `nixos-rebuild`/`nix flake check` без этого флага соберёт систему БЕЗ них
 # (hosts/common.nix об этом предупреждает).
-LOCAL ?= $(HOME)/.config/nixos-local
+# Под `sudo make ...` HOME может оказаться /root -- тогда каталог ищется в доме
+# того, кто вызвал sudo (иначе настройки молча не подставлялись бы).
+LOCAL_HOME := $(if $(SUDO_USER),$(shell getent passwd $(SUDO_USER) | cut -d: -f6),$(HOME))
+LOCAL ?= $(LOCAL_HOME)/.config/nixos-local
 LOCAL_FLAGS := $(if $(wildcard $(LOCAL)/default.nix),--override-input local path:$(LOCAL))
 
 # Локальный смешанный слушатель SOCKS+HTTP у Throne (inbound_socks_port в его
