@@ -414,6 +414,11 @@ certs-update`, затем `make switch`. Ruby (в отличие от `curl` и 
 - **Обновление агентов — только руками**: `make agents-update` (хост),
   `agent-vm update` (VM). Плагин моделей opencode закреплён по версии
   (`opencode.litellmPluginVersion` в `modules/nixos/opencode.nix`).
+- **Общие Postgres и Redis — обычные контейнеры** (с 2026-11-15):
+  `dev-postgres` и `dev-redis` видны в `docker ps`, логи — `docker logs
+  dev-postgres`, остановить/запустить — `docker stop/start`. Поднимаются сами
+  при входе в сессию (`systemctl --user status dev-databases`). Адреса прежние:
+  `127.0.0.1:5432` и `:6379`.
 - **virt-manager спрашивает пароль** (с 2026-11-15): при запуске, когда
   подключается к `QEMU/KVM`, появляется окно polkit с паролем пользователя;
   ответ помнится несколько минут. То же для `virsh -c qemu:///system` в

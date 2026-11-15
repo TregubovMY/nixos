@@ -78,15 +78,13 @@
 
 ## Ревью 2026-11-15 (подробно — docs/REQUESTS.md, строка от этой даты)
 
-- [ ] **Песочница Claude ломает работу в этом репозитории**: `nix flake check`/
-      `make check` из песочницы падают (`.gitmodules … Permission denied`: песочница
-      подкладывает в рабочий каталог заглушки-устройства `.gitmodules`, `.bashrc`,
-      `.mcp.json`…, libgit2 в nix на них спотыкается), а `git status` показывает
-      ложные изменения — тестовые ключи `secure-boot-test/fixtures/**/*.key|*.pem`
-      скрыты правилом `Read(./**/*.key)`. Решить: `allowRead` на каталог fixtures
-      и/или `nix flake check *`, `make check`, `make dry *` в `excludedCommands`
-      (`modules/nixos/claude-managed.nix`). До тех пор из песочницы не делать
-      `git add -A`.
+- [x] Песочница Claude и этот репозиторий: `nix flake check --no-build` (точным
+      текстом, с локальными настройками и без) разрешён мимо песочницы
+      (`modules/nixos/claude-managed.nix`). Ложные изменения в `git status` из
+      песочницы остаются — из неё не делать `git add -A` (CLAUDE.md).
+- [ ] Проверить после switch и перезапуска Claude: `nix flake check --no-build
+      --override-input local path:$HOME/.config/nixos-local` выполняется без
+      запроса на выход из песочницы.
 - [x] Группа `libvirtd` убрана (root без пароля): virt-manager/virsh спрашивают
       пароль через polkit. Группа `input` оставлена (нужна OSD Caps Lock в DMS;
       даёт любому процессу пользователя чтение клавиатур) — решение не принято.
@@ -95,11 +93,13 @@
 - [x] `nix.settings.fsync-store-paths = true`.
 - [x] Версии закреплены: `opencode-plugin-litellm` 1.10.0, образы postgres/redis
       по digest (VM и хост).
-- [ ] После switch и `agent-vm down && agent-vm up`: `virt-manager` спрашивает
-      пароль и подключается; `claude --continue` на хосте в смонтированном
-      проекте видит прежние сессии (каталог стал симлинком); `agent-vm test`;
-      dev-Postgres/Redis хоста поднялись на закреплённых образах
-      (`systemctl status podman-postgres podman-redis`).
+- [x] После switch (2026-11-15): `agent-vm test` зелёный, сессии на месте.
+- [ ] `virt-manager` спрашивает пароль и подключается (проверить первым запуском).
+- [ ] Dev-базы хоста — контейнеры пользователя: после switch
+      `systemctl --user start dev-databases`, `docker ps` показывает `dev-postgres`
+      и `dev-redis`; восстановить данные `psql -h 127.0.0.1 -U postgres -f
+      ~/dev-pg-dump-20261115.sql`; затем удалить дамп и `sudo rm -rf
+      /var/lib/dev-postgres /var/lib/dev-redis`.
 
 ## Отложено
 
