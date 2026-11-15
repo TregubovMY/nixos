@@ -41,21 +41,30 @@ Podman-песочница (группы проектов `@имя`, однора
 
 ## Postgres/Redis для локальной разработки
 
-Общий Postgres 16 + Redis 7 для всех локальных проектов (декларативные
-podman-контейнеры, `modules/nixos/dev-databases.nix`) — поднимаются вместе
-с системой, ничего не нужно ставить/поднимать вручную на уровне проекта.
+Общий Postgres 16 + Redis 7 для всех локальных проектов
+(`modules/nixos/dev-databases.nix`). С 2026-11-15 это обычные контейнеры
+пользователя (rootless podman) `dev-postgres` и `dev-redis`: видны в
+`docker ps`, управляются `docker stop/start/logs`. Пользовательский юнит
+`dev-databases` при входе в сессию создаёт их, если их нет, и запускает, если
+остановлены; больше ничем не управляет. До этого были системные юниты
+`podman-postgres`/`podman-redis` (rootful, не видны в `docker ps`).
 
 - Postgres: `127.0.0.1:5432`, пользователь `postgres`, **без пароля**
   (`POSTGRES_HOST_AUTH_METHOD=trust`) — локальная машина, БД доступна
   только с localhost, реального смысла в пароле нет.
 - Redis: `127.0.0.1:6379`, без аутентификации, по той же причине.
-- Данные — `/var/lib/dev-postgres` / `/var/lib/dev-redis` (владелец uid/gid
-  999 — так `postgres`-пользователь Debian-based образа устроен внутри
-  контейнера; `systemd.tmpfiles.rules` в `dev-databases.nix` создаёт эти
-  директории с правильным владельцем сам). Оба сервиса общие для всех
-  проектов на машине (одна БД-инстанция, разные БД/namespaces внутри), как
-  обычно устроена локальная разработка нескольких проектов на одной
-  машине.
+- Данные — именованные тома `dev-postgres` / `dev-redis` (`docker volume ls`).
+  Оба сервиса общие для всех проектов на машине (одна БД-инстанция, разные
+  БД/namespaces внутри).
+- Образы закреплены по digest; при смене образа в конфиге юнит пересоздаёт
+  контейнер, том остаётся.
+- Поднять заново после ручной остановки: `docker start dev-postgres` или
+  `systemctl --user restart dev-databases`.
+- Перенос из прежней схемы (данные лежали в `/var/lib/dev-postgres`, владелец
+  uid 999): до switch `pg_dumpall -h 127.0.0.1 -U postgres > dump.sql`, после —
+  `psql -h 127.0.0.1 -U postgres -f dump.sql`. Старые каталоги
+  `/var/lib/dev-postgres`, `/var/lib/dev-redis` удалить руками (`sudo rm -rf`).
+- (История) При схеме через `virtualisation.oci-containers`:
 - `virtualisation.oci-containers.backend = "podman"` сам по себе НЕ
   включает podman — нужен ещё `virtualisation.podman.enable = true`,
   который `dev-databases.nix` до недавнего исправления не выставлял вовсе

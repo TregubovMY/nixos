@@ -1,8 +1,7 @@
-# Интерактивный podman для разовых проектных контейнеров (system-plan.md §5.3)
-# -- не то же самое, что декларативное использование
-# virtualisation.oci-containers в dev-databases.nix, хотя обоим нужен один и
-# тот же virtualisation.podman.enable (безопасно ставить true в обоих;
-# модульная система NixOS ругается только на *конфликтующие* значения
+# Интерактивный podman для проектных контейнеров (system-plan.md §5.3). Общие
+# dev-базы (dev-databases.nix) -- такие же rootless-контейнеры пользователя;
+# обоим модулям нужен virtualisation.podman.enable (безопасно ставить true в
+# обоих: модульная система NixOS ругается только на *конфликтующие* значения
 # обычной bool-опции, а не на одинаковые, заданные несколькими модулями).
 { config, lib, pkgs, ... }:
 {
@@ -29,8 +28,8 @@
   # Цена: образы и тома, созданные раньше через системный сокет (rootful,
   # /var/lib/containers), из rootless не видны -- их нужно один раз
   # пересоздать/перетянуть (`sudo podman volume ls` покажет старые).
-  # Контейнеры dev-databases.nix это не затрагивает: их запускает systemd от
-  # root, без сокета.
+  # Контейнеры dev-databases.nix с 2026-11-15 тоже rootless (до этого их
+  # запускал systemd от root).
   systemd.user.sockets.podman.wantedBy = [ "sockets.target" ];
   # extraInit, а не sessionVariables: путь зависит от XDG_RUNTIME_DIR, которого
   # на этапе pam_env ещё может не быть. Уже заданный DOCKER_HOST не трогаем.
