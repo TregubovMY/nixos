@@ -210,6 +210,18 @@
         "type": "github"
       }
     },
+    "local": {
+      "flake": false,
+      "locked": {
+        "path": "./local.example",
+        "type": "path"
+      },
+      "original": {
+        "path": "./local.example",
+        "type": "path"
+      },
+      "parent": []
+    },
     "microvm": {
       "inputs": {
         "nixpkgs": [
@@ -277,6 +289,7 @@
         "disko": "disko",
         "home-manager": "home-manager",
         "lanzaboote": "lanzaboote",
+        "local": "local",
         "microvm": "microvm",
         "nixpkgs": "nixpkgs"
       }
