@@ -74,7 +74,7 @@
       docker-compose через rootless-сокет (`echo $DOCKER_HOST` после перелогина);
       `aiov` без аргументов.
 - [ ] Обновить nixpkgs (`nix flake update nixpkgs`, отдельным коммитом) — пин от 2026-10-15.
-- [ ] Положить `~/.config/nixos-local/` в Bitwarden (единственная копия, в git её нет).
+- [x] `~/.config/nixos-local/` положен в Bitwarden (2026-11-15).
 
 ## Ревью 2026-11-15 (подробно — docs/REQUESTS.md, строка от этой даты)
 
@@ -87,21 +87,19 @@
       и/или `nix flake check *`, `make check`, `make dry *` в `excludedCommands`
       (`modules/nixos/claude-managed.nix`). До тех пор из песочницы не делать
       `git add -A`.
-- [ ] **Группа `libvirtd` = root без пароля** (`hosts/common.nix`, extraGroups;
-      `qemu.runAsRoot = true`): тот же класс, что закрытый 2026-11-13 сокет podman.
-      Песочница Claude это закрывает, но не opencode на хосте, не скрипты npm, не
-      расширения IDE. Решить: убрать группу (virt-manager будет спрашивать пароль
-      через polkit) или принять риск. То же, слабее, — группа `input` (чтение всех
-      клавиатур любым процессом пользователя; нужна OSD Caps Lock в DMS).
-- [ ] **Общий `~/.claude/projects` с VM**: VM не только может подделать
-      транскрипт, но и (а) читает транскрипты ВСЕХ сессий хоста, включая проекты,
-      которые в неё не смонтированы, (б) пишет в `projects/*/memory/` — память
-      подгружается в каждую новую сессию хоста сама, без `--continue`. Решить:
-      делить только каталоги смонтированных проектов или вынести память хоста.
-- [ ] `nix.settings.fsync-store-paths = true` — после сбоя питания 2026-11-15
-      (40 пустых `.drv`); цена — медленнее запись в хранилище.
-- [ ] Закрепить версии: `opencode-plugin-litellm` (сторонний плагин с доступом к
-      токену шлюза ставится как `@latest`), образы `postgres:16`/`redis:7`.
+- [x] Группа `libvirtd` убрана (root без пароля): virt-manager/virsh спрашивают
+      пароль через polkit. Группа `input` оставлена (нужна OSD Caps Lock в DMS;
+      даёт любому процессу пользователя чтение клавиатур) — решение не принято.
+- [x] Сессии Claude: VM монтирует `~/.claude/projects-vm`, общие только каталоги
+      смонтированных проектов (`agent-vm sessions`).
+- [x] `nix.settings.fsync-store-paths = true`.
+- [x] Версии закреплены: `opencode-plugin-litellm` 1.10.0, образы postgres/redis
+      по digest (VM и хост).
+- [ ] После switch и `agent-vm down && agent-vm up`: `virt-manager` спрашивает
+      пароль и подключается; `claude --continue` на хосте в смонтированном
+      проекте видит прежние сессии (каталог стал симлинком); `agent-vm test`;
+      dev-Postgres/Redis хоста поднялись на закреплённых образах
+      (`systemctl status podman-postgres podman-redis`).
 
 ## Отложено
 

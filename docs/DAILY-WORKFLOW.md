@@ -412,4 +412,10 @@ certs-update`, затем `make switch`. Ruby (в отличие от `curl` и 
   песочницы через обычный запрос разрешения. Настройка —
   `modules/nixos/claude-managed.nix`.
 - **Обновление агентов — только руками**: `make agents-update` (хост),
-  `agent-vm update` (VM).
+  `agent-vm update` (VM). Плагин моделей opencode закреплён по версии
+  (`opencode.litellmPluginVersion` в `modules/nixos/opencode.nix`).
+- **virt-manager спрашивает пароль** (с 2026-11-15): при запуске, когда
+  подключается к `QEMU/KVM`, появляется окно polkit с паролем пользователя;
+  ответ помнится несколько минут. То же для `virsh -c qemu:///system` в
+  терминале. Группа `libvirtd` убрана: она давала root без пароля любому
+  процессу пользователя.
