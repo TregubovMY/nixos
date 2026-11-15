@@ -358,3 +358,33 @@ Bitwarden. В конфиге — только ссылки на файлы с н
 nix eval .#nixosConfigurations.$(hostname).config.services.openssh.enable   # значение любой опции
 nix repl                                                                    # :lf . — интерактивно
 ```
+
+### После аварийного выключения: `file is empty (possible filesystem corruption)`
+
+Питание пропало или машина зависла во время сборки/вычисления — файлы,
+записанные в последние секунды, могут остаться нулевой длины (случилось
+2026-11-15: 40 пустых `.drv` в `/nix/store`, пустые объекты в `.git` и 19
+обнулённых файлов в рабочем каталоге). Nix считает такие пути годными и сам их
+не перезаписывает, поэтому сборка падает на каждом по очереди.
+
+```bash
+find /nix/store -maxdepth 1 -name '*.drv' -empty | wc -l     # сколько повреждено
+# Перезаписать на месте (только вычисление, систему не трогает). `--repair`
+# разрешён только root. Запустить и с локальными настройками, и без: у
+# вариантов разные .drv.
+sudo nix eval --repair --raw .#nixosConfigurations.$(hostname).config.system.build.toplevel.drvPath \
+  --override-input local path:$HOME/.config/nixos-local
+sudo nix eval --repair --raw .#nixosConfigurations.$(hostname).config.system.build.toplevel.drvPath
+```
+
+Предупреждения `removing corrupted link "/nix/store/.links/…"` при этом —
+нормально: Nix убирает испорченные записи дедупликации. Что **не** помогает:
+`nix-store --delete --ignore-liveness` — `.drv`, из которых собрана работающая
+система, он удалять отказывается («still alive»). Проверить остальное
+хранилище целиком (долго): `sudo nix-store --verify --check-contents`.
+
+Git после того же сбоя (`bad object HEAD`, `object file … is empty`): сначала
+копия каталога, затем `find .git/objects -type f -empty -delete`, вернуть
+`.git/refs/heads/<ветка>` на последний целый коммит (`.git/logs/HEAD`) и
+достать обнулённые рабочие файлы из индекса: `git checkout-index -f -- <файлы>`
+(индекс и давно записанные объекты сбой переживают).

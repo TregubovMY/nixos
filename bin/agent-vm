@@ -372,9 +372,14 @@ else echo "ok    blocked:    direct connection to 1.1.1.1"; fi
 # Docker: загрузки через прокси; контейнер тоже не достаёт до LAN.
 if timeout 180 docker run --rm alpine true >/dev/null 2>&1; then echo "ok    docker run alpine"; else echo "FAIL  docker run alpine"; fail=1; fi
 if timeout 60 docker run --rm alpine wget -T 5 -qO- http://172.16.0.1 >/dev/null 2>&1; then echo "FAIL  container reached the LAN"; fail=1; else echo "ok    blocked:    container -> LAN"; fi
-# Базы данных подняты с самой загрузки (agentVm.services).
-if psql -Atc 'select 1' postgres >/dev/null 2>&1; then echo "ok    postgres answers"; else echo "FAIL  postgres"; fail=1; fi
-if [ "$(redis-cli ping 2>/dev/null)" = PONG ]; then echo "ok    redis answers"; else echo "FAIL  redis"; fail=1; fi
+# Базы данных подняты с самой загрузки (agentVm.services). Это контейнеры
+# (oci-containers): сразу после `agent-vm up` образ ещё тянется через прокси,
+# а на пустом диске идёт initdb -- `agent-vm down && agent-vm up; agent-vm
+# test` давал ложный FAIL (найдено вживую 2026-11-15). Поэтому ждём до 90 с.
+wait_for() { local i; for i in $(seq 45); do "$@" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
+redis_pong() { [ "$(redis-cli ping 2>/dev/null)" = PONG ]; }
+if wait_for psql -Atc 'select 1' postgres; then echo "ok    postgres answers"; else echo "FAIL  postgres"; fail=1; fi
+if wait_for redis_pong; then echo "ok    redis answers"; else echo "FAIL  redis"; fail=1; fi
 # Идентичность и сессии: идентичность git дошла, а общее дерево Claude смонтировано.
 if git config --get user.email >/dev/null; then echo "ok    git identity: $(git config --get user.email)"; else echo "FAIL  no git identity (agent-vm up writes it)"; fail=1; fi
 if mountpoint -q "$HOME/.claude/projects"; then echo "ok    ~/.claude/projects mounted (shared sessions)"; else echo "FAIL  ~/.claude/projects is not mounted"; fail=1; fi
