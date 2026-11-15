@@ -18,7 +18,9 @@
 #      контейнеры (podman не работает внутри bubblewrap) -- идут мимо
 #      песочницы по тем же правилам allow/ask из claude-code.nix;
 #    - сокет демона nix разрешён: без него не работает ни `nix build`, ни
-#      `nix flake check`.
+#      `nix flake check`;
+#    - `nix flake check --no-build` точным текстом -- мимо песочницы
+#      (flakeCheckCommands ниже: в песочнице nix этот репозиторий не читает).
 #    ~/.npm-global и ~/.local/share/mise в allowWrite НЕТ намеренно: оттуда
 #    берутся бинарники, которые потом запускает сам пользователь (обёртка
 #    `claude` делает exec ~/.npm-global/bin/claude) -- запись туда была бы
@@ -44,9 +46,38 @@
 # перестали бы действовать. Не покрыто: транскрипты и память в
 # ~/.claude/projects, общие с VM (поддельный транскрипт может направлять
 # `claude --continue`) -- см. docs/AGENT-VM.md, «Риски».
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 let
   claudeCode = pkgs.callPackage ./packages/claude-code.nix { };
+
+  # `nix flake check --no-build` МИМО песочницы -- ровно этими текстами команды
+  # (2026-11-15). Зачем: в песочнице nix не может прочитать этот репозиторий.
+  # Она подкладывает в рабочий каталог файлы-заглушки (.gitmodules, .bashrc,
+  # .mcp.json...), чтобы команда не могла их создать, и libgit2 внутри nix
+  # падает на `.gitmodules ... Permission denied`; вдобавок тестовые ключи
+  # Secure Boot (secure-boot-test/fixtures/**/*.key|*.pem) скрыты правилом
+  # Read(./**/*.key), и дерево выглядит изменённым. Агенту приходилось
+  # выходить из песочницы на каждую проверку.
+  # Почему именно так, а не шире:
+  # - запись БЕЗ маски -- точное совпадение текста команды (документация,
+  #   excludedCommands): добавить флаг (`--impure`, `--option
+  #   allow-unsafe-native-code-during-evaluation true` = выполнение кода при
+  #   вычислении) или вторую команду через `&&` нельзя -- такой вызов остаётся
+  #   в песочнице;
+  # - сама команда -- чистое вычисление flake: читать файлы вне репозитория и
+  #   хранилища оно не может, сборки (если до них дойдёт) идут в песочнице
+  #   самого nix от пользователей nixbld;
+  # - `make check` сюда НЕ добавлен: Makefile правит сам агент, и это было бы
+  #   выполнением произвольной команды вне песочницы.
+  # Три записи: без локальных настроек; с ними, как команду пишут в тексте
+  # ($HOME); и с уже раскрытым путём.
+  localOverride = "--override-input local path:";
+  flakeCheck = "nix flake check --no-build";
+  flakeCheckCommands = [
+    flakeCheck
+    "${flakeCheck} ${localOverride}$HOME/.config/nixos-local"
+    "${flakeCheck} ${localOverride}${config.localConfig.dir}"
+  ];
 in
 {
   # Песочнице на Linux нужны bubblewrap и socat в PATH (документация,
@@ -110,7 +141,7 @@ in
       excludedCommands = [
         "git push *" "git fetch *" "git pull *" "git clone *" "git ls-remote *"
         "podman *" "docker *" "docker-compose *"
-      ];
+      ] ++ flakeCheckCommands;
     };
   };
 }

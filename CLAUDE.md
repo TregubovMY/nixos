@@ -25,7 +25,19 @@ input `local` (комментарий во `flake.nix`; заготовка — `
 механизм с опцией и пример в `local.example/default.nix`. Все команды цикла
 ниже на этой машине запускать с `--override-input local
 path:$HOME/.config/nixos-local` (или через `make check`/`make dry`), иначе
-проверяется конфигурация без локальных настроек.
+проверяется конфигурация без локальных настроек (а `demiurge` без них не
+собирается вовсе: `localConfig.required`).
+
+**Песочница Claude на хосте и этот репозиторий.** В песочнице Bash nix не
+может прочитать репозиторий (`.gitmodules ... Permission denied`), а `git
+status` показывает ложные изменения (тестовые ключи
+`secure-boot-test/fixtures`, файлы-заглушки `.bashrc`, `.gitmodules`…) —
+поэтому из песочницы **никогда не делать `git add -A`/`git add .`**, только
+явные пути. Мимо песочницы разрешена ровно одна проверка, точным текстом:
+`nix flake check --no-build --override-input local
+path:$HOME/.config/nixos-local` (`modules/nixos/claude-managed.nix`,
+`flakeCheckCommands`); `make check` и всё остальное — через обычный запрос на
+выход из песочницы.
 
 ## Цикл разработки (от дешёвого к дорогому)
 
