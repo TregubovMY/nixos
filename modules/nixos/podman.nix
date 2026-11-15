@@ -15,28 +15,35 @@
   # как ждёт Docker-инструментарий, вместо двух демонов/хранилищ образов,
   # работающих бок о бок над одной и той же задачей.
   #   dockerCompat: делает саму команду `docker` алиасом `podman`.
-  #   dockerSocket: делает симлинк /run/docker.sock на собственный сокет
-  #     podman (nixpkgs nixos/modules/virtualisation/podman/default.nix) --
-  #     именно по этому пути Docker-инструменты (docker-compose, SDK,
-  #     testcontainers) ищут сокет по умолчанию, переопределять DOCKER_HOST
-  #     в .env/CI-конфиге проекта не нужно. Жёстким assert'ом конфликтует с
-  #     virtualisation.docker.enable (владеть этим сокетом может только один) --
-  #     ещё одна причина не включать вдобавок настоящий Docker.
   virtualisation.podman.dockerCompat = true;
-  virtualisation.podman.dockerSocket.enable = true;
 
-  # "Users must be in the podman group in order to connect" (документация
-  # опции dockerSocket) -- без этого docker-compose из проекта получил бы
-  # permission denied при обращении к /run/docker.sock, хотя сокет есть.
-  # Та же оговорка про эквивалент root, что и в документации самой опции:
-  # члены группы достигают принадлежащего root хранилища/образов podman, что
-  # совпадает с тем, что членство в `wheel` (sudo) уже даёт `max` на этой машине.
-  users.users.max.extraGroups = [ "podman" ];
+  # Сокет Docker API -- ПОЛЬЗОВАТЕЛЬСКИЙ (rootless), а не системный
+  # /run/docker.sock (ревью 2026-11-13). Раньше здесь были
+  # `dockerSocket.enable = true` и группа `podman`: это давало любому процессу
+  # пользователя root на хосте БЕЗ пароля (rootful-контейнер с `-v /:/host`
+  # через сокет) -- в отличие от sudo, который пароль спрашивает. В том числе
+  # агенту на хосте, которому sudo запрещён, а python/node разрешены.
+  # Теперь docker-compose/SDK/testcontainers ходят в rootless-сокет
+  # $XDG_RUNTIME_DIR/podman/podman.sock через DOCKER_HOST: контейнеры работают
+  # от имени пользователя, root на хосте через них не получить.
+  # Цена: образы и тома, созданные раньше через системный сокет (rootful,
+  # /var/lib/containers), из rootless не видны -- их нужно один раз
+  # пересоздать/перетянуть (`sudo podman volume ls` покажет старые).
+  # Контейнеры dev-databases.nix это не затрагивает: их запускает systemd от
+  # root, без сокета.
+  systemd.user.sockets.podman.wantedBy = [ "sockets.target" ];
+  # extraInit, а не sessionVariables: путь зависит от XDG_RUNTIME_DIR, которого
+  # на этапе pam_env ещё может не быть. Уже заданный DOCKER_HOST не трогаем.
+  environment.extraInit = ''
+    if [ -z "''${DOCKER_HOST:-}" ] && [ -n "''${XDG_RUNTIME_DIR:-}" ]; then
+      export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"
+    fi
+  '';
 
   # docker-compose v2 (бинарь на Go, говорит с настоящим Docker Engine API) --
   # НЕ podman-compose (отдельная переимплементация на Python со своими
   # пробелами в совместимости); направить настоящий docker-compose на
-  # /run/docker.sock из dockerSocket — самое близкое соответствие его
+  # rootless-сокет podman (DOCKER_HOST выше) — самое близкое соответствие его
   # поведению против настоящего Docker, для существующих docker-compose.yml,
   # писавшихся и тестировавшихся против настоящего Docker.
   environment.systemPackages = [ pkgs.docker-compose ];
