@@ -179,8 +179,28 @@ let
   #   (`agent-vm up` кладёт её туда, ссылка ниже в tmpfiles гостя).
   # Остаточный риск: транскрипт/память в projects/ может быть подделан VM и
   # прочитан хостовым `claude --continue` как контекст (docs/AGENT-VM.md).
+  #
+  # Общие НЕ ВСЕ проекты (ревью 2026-11-15). Пока VM получала ~/.claude/projects
+  # хоста целиком, она (а) читала транскрипты всех сессий хоста, включая
+  # проекты, которые в неё не смонтированы, и (б) могла писать в
+  # projects/<любой проект>/memory -- память Claude подгружает в каждую новую
+  # сессию сама, без --continue, то есть взломанная VM диктовала бы
+  # инструкции хостовому агенту в чужом для неё проекте (например в этом
+  # репозитории, который потом применяется через sudo).
+  # Теперь VM монтирует ОТДЕЛЬНЫЙ каталог хоста ~/.claude/projects-vm (как свой
+  # ~/.claude/projects). В нём лежат каталоги сессий только тех проектов,
+  # которые и так смонтированы в VM (agentVm.mounts) или являются worktree'ами
+  # kandev; в ~/.claude/projects хоста на их месте -- симлинки туда. Раскладку
+  # ведёт `agent-vm` (share_sessions в bin/agent-vm: переносит каталог и ставит
+  # ссылку при `up` и перед каждым `claude/opencode/shell`). Для смонтированных
+  # проектов канал остаётся -- но там VM и так пишет в сами файлы проекта
+  # (CLAUDE.md и т.п.), память к этому ничего не добавляет.
+  # Каталог, а не список общих папок по одной: имя каталога сессий выводится из
+  # пути проекта и появляется на лету, а набор virtiofs-папок фиксирован при
+  # старте VM.
+  claudeSessionsShared = "${claudeDir}/projects-vm";
   claudeMounts =
-    [{ path = "${claudeDir}/projects"; readOnly = false; }]
+    [{ path = "${claudeDir}/projects"; source = claudeSessionsShared; readOnly = false; }]
     # То, что claude загружает как инструкции или код, -- с хоста только для
     # чтения (readOnly у virtiofsd -- настоящая стена, в отличие от bind'а в
     # госте): одни и те же skills/agents/commands/plugins с обеих сторон.
@@ -234,7 +254,9 @@ let
   mountShares = lib.imap0
     (i: m: {
       tag = "m${toString i}";
-      source = m.path;
+      # `source` -- когда каталог хоста лежит не по тому же пути, что точка
+      # монтирования в госте (сессии Claude, claudeMounts).
+      source = m.source or m.path;
       mountPoint = m.path;
       proto = "virtiofs";
       posixAcl = false;
@@ -615,7 +637,7 @@ in
     # только при создании. Владение всё равно обеспечивается, что нам здесь и
     # нужно.
     systemd.tmpfiles.rules =
-      map (d: "d ${d} - ${cfg.user} users -") (mountParents ++ map (m: m.path) allMounts)
+      map (d: "d ${d} - ${cfg.user} users -") (mountParents ++ map (m: m.source or m.path) allMounts)
       # Двойник на хосте для bind-монтирования VM (см. ExecStartPre у kandev
       # ниже): git в VM записывает пути worktree как ~/.kandev/tasks/<...>, эта
       # ссылка делает те же пути действительными на хосте. `L` без `+` никогда

@@ -20,10 +20,12 @@
 #                                    ОБРАЗ может быть маской (`registry/team/*`), без тега = все теги
 #   agent-vm docker-load --all       каждый образ хоста с тегом
 #   agent-vm docker-load             список agentVm.dockerImages (его же выполняет `up`)
-#   agent-vm update                  обновить агентов из npm в VM (claude, opencode, плагин);
+#   agent-vm update                  обновить агентов из npm в VM (claude, opencode; версия плагина закреплена);
 #                                    автообновления нет -- только эта команда
 #   agent-vm status | urls | test | reset
 #   agent-vm mounts                  что смонтировано (путь на хосте = путь в VM)
+#   agent-vm sessions                разложить сессии Claude: общие с VM -- только у смонтированных
+#                                    проектов (делается само при up/claude/opencode/shell)
 #
 # `ai --vm` то же самое, что `agent-vm claude`.
 #
@@ -95,6 +97,63 @@ covered() {
     case "$1/" in "$d"/*) return 0 ;; esac
   done <<<"$mounts"
   return 1
+}
+
+# ---- Сессии Claude, общие с VM -----------------------------------------------
+# VM видит не ~/.claude/projects хоста, а отдельный каталог ~/.claude/projects-vm
+# (почему -- agent-vm.nix, claudeMounts: иначе она читала бы транскрипты всех
+# проектов хоста и писала бы в их автозагружаемую память). Здесь поддерживается
+# раскладка: каталог сессий проекта, который смонтирован в VM (или worktree
+# kandev), живёт в projects-vm, а в projects хоста на его месте -- симлинк.
+# Имя каталога сессий Claude выводит из пути проекта, заменяя каждый символ
+# кроме букв и цифр на `-` (/home/max/code/x -> -home-max-code-x), поэтому
+# «проект внутри монтирования» = имя равно закодированному пути монтирования
+# или начинается с него и `-`. Неточность кодирования: соседний каталог
+# `<монтирование>-что-то` даёт тот же префикс и тоже станет общим.
+# - Каталог только на хосте -> переносится в projects-vm, на месте ссылка.
+# - Каталог только в projects-vm (сессию начала VM) -> на хосте ставится ссылка.
+# - Есть в обоих (хост начал сессию, пока ссылки не было) -> файлы хоста
+#   переносятся поверх (при совпадении имён побеждает хост), затем ссылка.
+# Каталоги projects-vm, не подходящие ни под одно монтирование, хост не
+# подключает вовсе: VM не может завести «сессии» для чужого проекта. Ссылки,
+# лежащие в самом projects-vm, игнорируются (их могла подложить VM).
+enc_path() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
+share_sessions() {
+  local host_dir="$AGENT_VM_HOME/.claude/projects" vm_dir="$AGENT_VM_HOME/.claude/projects-vm"
+  local prefixes=() d name p
+  # Каталога нет -- конфигурация ещё старая (до switch): VM монтирует projects целиком.
+  [ -d "$vm_dir" ] || return 0
+  mkdir -p "$host_dir"
+  while IFS= read -r d; do
+    [ -z "$d" ] || prefixes+=("$(enc_path "$d")")
+  done <<<"$mounts"
+  prefixes+=("$(enc_path "$AGENT_VM_HOME/.kandev")")
+  is_shared() {
+    for p in "${prefixes[@]}"; do
+      case "$1" in "$p" | "$p"-*) return 0 ;; esac
+    done
+    return 1
+  }
+  for d in "$host_dir"/*/; do
+    d=${d%/}; name=${d##*/}
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    is_shared "$name" || continue
+    if [ -L "$vm_dir/$name" ]; then
+      echo "agent-vm: $vm_dir/$name is a symlink (planted by the VM?) -- sessions of $name are NOT shared; remove it by hand" >&2
+      continue
+    elif [ -d "$vm_dir/$name" ]; then
+      cp -a "$d/." "$vm_dir/$name/" && rm -rf "$d"
+    else
+      mv "$d" "$vm_dir/$name"
+    fi
+    [ -e "$d" ] || ln -s "../projects-vm/$name" "$d"
+  done
+  for d in "$vm_dir"/*/; do
+    d=${d%/}; name=${d##*/}
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    is_shared "$name" || continue
+    [ -e "$host_dir/$name" ] || [ -L "$host_dir/$name" ] || ln -s "../projects-vm/$name" "$host_dir/$name"
+  done
 }
 
 # Проэкранировать каждый аргумент для удалённой оболочки (ssh склеивает их пробелами).
@@ -257,6 +316,7 @@ case "$cmd" in
     # До старта VM: гость читает эти файлы из host-share при загрузке.
     ensure_ttyd_cred
     sync_claude_md
+    share_sessions
     systemctl start "$unit"
     write_gitconfig
     wait_ssh || die "ssh did not answer: the guest boots in ~10 s (journalctl -u $unit), so look at the host firewall: sudo iptables -S agentvm-in"
@@ -275,6 +335,7 @@ case "$cmd" in
     ;;
   claude | opencode | shell)
     shift
+    share_sessions
     cwd="$(pwd -P)"
     if covered "$cwd"; then
       workdir="$cwd"
@@ -319,6 +380,9 @@ case "$cmd" in
     ;;
   mounts)
     echo "$mounts"
+    ;;
+  sessions)
+    share_sessions
     ;;
   update)
     # Автообновления нет (2026-11-13): агенты из npm обновляются только здесь.
