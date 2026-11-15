@@ -59,7 +59,7 @@ sudo systemctl restart nix-daemon
 - [ ] Экран входа → `max` → Hyprland **сразу с панелью DMS** (`dms setup`
       выполняется сам при установке).
 - [ ] `systemctl --failed` и `systemctl --user --failed` — пусто.
-- [ ] Сеть: `nmcli general status`; `id` → группы `wheel networkmanager libvirtd input`.
+- [ ] Сеть: `nmcli general status`; `id` → группы `wheel networkmanager input` (`libvirtd` нет намеренно: virt-manager спрашивает пароль).
 - [ ] CapsLock переключает раскладку; Ctrl+←/→, Ctrl+Backspace/Delete в терминале.
 - [ ] Скриншоты Print / SUPER+SHIFT+Print, запись SUPER+SHIFT+R,
       перевод SUPER+ALT+T (окно Dialect с переводом выделенного).

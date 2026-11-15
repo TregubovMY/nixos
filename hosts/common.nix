@@ -150,13 +150,22 @@ in
   users.users.${user} = {
     isNormalUser = true;
     # networkmanager: управлять Wi-Fi без sudo (base.nix);
-    # libvirtd: virt-manager без sudo (desktop-apps.nix §5.9);
+    # Группы `libvirtd` здесь НЕТ намеренно (ревью 2026-11-15): она равна
+    # root без пароля -- qemu у libvirt работает от root
+    # (virtualisation.libvirtd.qemu.runAsRoot = true по умолчанию), и любой
+    # процесс пользователя мог подключить к виртуалке системный диск или
+    # произвольный файл. Тот же класс, что сокет podman, закрытый 2026-11-13;
+    # песочница Claude это перекрывала, а opencode на хосте, скрипты npm и
+    # расширения IDE -- нет. Без группы действует штатная политика polkit
+    # libvirt (org.libvirt.unix.manage, auth_admin_keep): при подключении к
+    # qemu:///system (запуск virt-manager, `virsh` в терминале) спрашивается
+    # пароль пользователя, ответ помнится несколько минут.
     # input: OSD Caps Lock в DMS читает устройства ввода. Иначе `dms setup`
     # сам запускает `sudo usermod -aG input` (DMS core/cmd/dms/commands_setup.go,
     # ensureInputGroup) — найдено вживую при репетиции в VM как внешне
     # зависшая настройка, ждущая пароль sudo, а императивный usermod всё
     # равно был бы отменён следующей пересборкой.
-    extraGroups = [ "wheel" "networkmanager" "libvirtd" "input" ];
+    extraGroups = [ "wheel" "networkmanager" "input" ];
     shell = pkgs.zsh;
   };
 

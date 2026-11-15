@@ -203,9 +203,9 @@
     # §5.9 Виртуализация
     virtualisation.libvirtd.enable = true;
     programs.virt-manager.enable = true;
-    # Членства в группе libvirtd здесь нет: пользователи зависят от хоста,
-    # поэтому hosts/mimir/configuration.nix сам добавляет своего
-    # пользователя в "libvirtd".
+    # В группу libvirtd пользователь НЕ добавляется (hosts/common.nix,
+    # комментарий у extraGroups: группа = root без пароля): virt-manager при
+    # подключении спрашивает пароль через polkit.
 
     # Что делает Nautilus настоящим файловым менеджером: GVfs (корзина,
     # монтирование USB/MTP, сетевые ресурсы -- без него эти части

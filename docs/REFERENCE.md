@@ -221,9 +221,10 @@ home-manager — сознательная последовательность (
 
 ### Известные ограничения
 
-- Группа `libvirtd` назначается пользователю в самом хосте
-  (`hosts/mimir/configuration.nix`, `users.users.max.extraGroups`), не в
-  этом модуле — пользователи хост-специфичны.
+- В группу `libvirtd` пользователь не добавляется (с 2026-11-15): она равна
+  root без пароля (qemu у libvirt работает от root). virt-manager и `virsh`
+  при подключении к `qemu:///system` спрашивают пароль через polkit —
+  комментарий у `extraGroups` в `hosts/common.nix`.
 - RubyMine можно выключить опцией `desktopApps.rubymine.enable` — на
   `hosts/mimir` выключен до настройки Throne (HTTP 451 от JetBrains).
 - `jetbrains.ruby-mine` (через дефис, не `jetbrains.rubymine` — атрибут
