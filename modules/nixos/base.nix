@@ -9,8 +9,30 @@
 # репетиции в VM этого не заметили, потому что проводной virtio-адаптер
 # QEMU работает с dhcpcd по умолчанию. На настоящем железе это значит, что
 # после установки нет Wi-Fi.
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
+let
+  vpnDns = config.workVpnDns;
+in
 {
+  # DNS рабочего VPN (см. комментарий у dispatcher ниже). Сами значения --
+  # адрес сервера и домены -- задаются в локальных настройках
+  # (local.example/default.nix), в git их нет.
+  options.workVpnDns = {
+    server = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "10.0.0.1";
+      description = "DNS server reachable only through the work VPN; null = no split DNS.";
+    };
+    domains = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "acme.example" "local" ];
+      description = "Domains resolved through that server (routing domains on the VPN link).";
+    };
+  };
+
+  config = {
   # NetworkManager, а не голый wpa_supplicant (networking.wireless):
   # профили Wi-Fi через nmcli/nmtui и собственный сетевой виджет DMS,
   # который общается с NetworkManager по D-Bus. Пароли Wi-Fi лежат в
@@ -20,15 +42,16 @@
   # импортировать файл .ovpn (`nmcli connection import type openvpn file work.ovpn`)
   # и переключать его как любое подключение, в том числе из сетевого меню
   # DMS. Уживается с TUN-режимом Throne, только если маршрутизация Throne
-  # отправляет рабочие подсети и *.rnds.pro в "direct" (README, «Прокси и
+  # отправляет рабочие подсети и домены работодателя в "direct" (README, «Прокси и
   # рабочий VPN»).
   networking.networkmanager.plugins = [ pkgs.networkmanager-openvpn ];
 
-  # DNS 172.22.1.1 нужен только для rnds.pro. Раньше он вставлялся первым
+  # Корпоративный DNS (workVpnDns.server) нужен только для доменов
+  # работодателя (workVpnDns.domains). Раньше он вставлялся первым
   # глобально (networkmanager.insertNameservers) -- тогда ВСЕ запросы шли на
   # корпоративный сервер напрямую, мимо туннеля Throne (утечка DNS, 2026-11-10).
   # Теперь dispatcher ниже при подъёме ЛЮБОГО VPN NetworkManager (по типу, не по имени профиля) вешает сервер на
-  # его линк как routing-домены (~rnds.pro, ~local): systemd-resolved шлёт на
+  # его линк как routing-домены (~<домен>): systemd-resolved шлёт на
   # него только эти имена, всё остальное идёт обычным путём (через Throne).
   # Dispatcher, а не `nmcli con mod`: профиль .ovpn импортируется руками и
   # живёт вне Nix, а скрипт переживает его переимпорт. Скрипт срабатывает
@@ -41,7 +64,7 @@
   networking.enableIPv6 = false;
 
   # mDNS/LLMNR выключены глобально (2026-11-11). Пока VPN не поднят, `.local`
-  # (signer.sentinel.rnds.local и т.п.) перехватывал mDNS: systemd-resolved
+  # (внутренние сервисы работодателя) перехватывал mDNS: systemd-resolved
   # шлёт имена `*.local` только в mDNS и не отправляет их на обычный DNS, если
   # нет routing-домена `~local`. В итоге `curl` по системному резолверу давал
   # "Resolving timed out", а браузер работал -- у него `socks_remote_dns`,
@@ -55,7 +78,7 @@
     LLMNR = "no";
   };
 
-  networking.networkmanager.dispatcherScripts = [{
+  networking.networkmanager.dispatcherScripts = lib.optional (vpnDns.server != null) {
     type = "basic";
     source = pkgs.writeShellScript "work-vpn-dns" ''
       # Событие vpn-up приходит только от VPN-плагинов NM (для OpenVPN из
@@ -64,10 +87,10 @@
       # VPN_IP_IFACE -- сам туннельный интерфейс (tun0); DEVICE_IFACE при
       # vpn-up это нижележащее устройство (Ethernet/Wi-Fi), а DNS нужен на tun.
       [ "$2" = "vpn-up" ] && [ -n "$VPN_IP_IFACE" ] || exit 0
-      ${pkgs.systemd}/bin/resolvectl dns "$VPN_IP_IFACE" 172.22.1.1
-      ${pkgs.systemd}/bin/resolvectl domain "$VPN_IP_IFACE" '~rnds.pro' '~local'
+      ${pkgs.systemd}/bin/resolvectl dns "$VPN_IP_IFACE" ${lib.escapeShellArg vpnDns.server}
+      ${pkgs.systemd}/bin/resolvectl domain "$VPN_IP_IFACE" ${lib.escapeShellArgs (map (d: "~${d}") vpnDns.domains)}
     '';
-  }];
+  };
 
   # nixos-facter (hosts/mimir, hardware.facter.reportPath) включает dhcpcd
   # для каждого найденного интерфейса через networking.interfaces.<n>.useDHCP
@@ -133,4 +156,5 @@
     # обратно совместим, обратное не гарантировано.
     postgresql
   ];
+  };
 }

@@ -28,10 +28,31 @@ hosts/<машина>/        configuration.nix (имя машины) + facter.js
 hosts/disk-config.nix  разметка диска (диск и размер swap задаются при установке)
 modules/nixos/         системные модули: база, десктоп, Hyprland, Secure Boot, agent-vm…
 modules/home/          пользовательские: shell, neovim, ghostty, Hyprland/DMS…
-bin/                   install-host, agent-vm, ai, claude-sync, vm-ssh-on
+bin/                   install-host, agent-vm, ai, claude-sync
+local.example/         заготовка локальных настроек (настоящие — вне git, см. ниже)
 ```
 
 Машины: `mimir` (ноутбук). Новая — `bin/install-host <имя> <диск>`.
+
+## Локальные настройки (вне git)
+
+Всё, что относится к человеку и работодателю — имя и e-mail в git, адрес
+корпоративного GitLab, DNS рабочего VPN, корпоративные CA, шлюз LLM, какие
+папки монтировать в VM агентов, конфиг opencode — лежит **не в репозитории**,
+а в `~/.config/nixos-local/` (копия — secure note в Bitwarden). Репозиторий
+без них собирается у кого угодно: по умолчанию подключена пустая заготовка
+`local.example/`.
+
+```bash
+mkdir -p ~/.config/nixos-local
+cp local.example/default.nix ~/.config/nixos-local/   # удалить строку isExample, заполнить
+make switch HOST=<имя>                                # Makefile сам подставит каталог
+```
+
+Собирать через `make` (`check`/`dry`/`switch`): голый `nixos-rebuild` соберёт
+систему **без** локальных настроек и напечатает об этом предупреждение.
+Секретов в каталоге быть не должно — он копируется в `/nix/store`. Как это
+устроено — комментарий у `inputs.local` во `flake.nix`.
 
 ## Секреты (Bitwarden)
 
@@ -46,7 +67,10 @@ bin/                   install-host, agent-vm, ai, claude-sync, vm-ssh-on
 | SSH-ключи и `~/.ssh/config` (Host-блоки, IdentityFile) | текст `~/.ssh/config` целиком + сами ключи | скопировать руками в `~/.ssh/`, `chmod 600` на приватные ключи |
 | Прокси (Throne, VLESS-Reality) | конфиг-строка/QR | импорт в приложении Throne — `docs/INSTALL.md` п.4 |
 | Токен LiteLLM (opencode, корпоративный шлюз) | `sk-...` от девопса | `mkdir -m 700 ~/.config/agent-secrets`, токен — в `~/.config/agent-secrets/litellm-token`, `chmod 600`. Папка видна в VM только на чтение — класть туда только то, что не жалко потерять при взломе VM |
-| Токен GitLab `br.rnds.pro` (только `read_api`, `read_repository`) | PAT | `glab auth login --hostname br.rnds.pro` (хост по умолчанию задаёт `GITLAB_HOST`) |
+| Локальные настройки (`default.nix`, `opencode.json`, `dms-session.json`) | текст файлов целиком | положить в `~/.config/nixos-local/` — раздел «Локальные настройки» выше. Не секрет, но не для git |
+| Токен корпоративного GitLab (только `read_api`, `read_repository`) | PAT | `glab auth login --hostname <хост>` (хост по умолчанию — `GITLAB_HOST` в локальных настройках) |
+| Токен GitHub (свой) | PAT или вход через браузер | `gh auth login` |
+| **Агент в VM: свой GitHub и ssh** | отдельный ключ ed25519 и PAT аккаунта агента (не ваши) | ключ — в `~/.config/agent-secrets/ssh/id_ed25519` (`chmod 600`), токен — в `~/.config/agent-secrets/gh-token`, имя/e-mail агента — `git config -f ~/.config/agent-secrets/gitconfig user.name …` / `user.email …`; затем `agent-vm down && agent-vm up`. Подробно — `docs/AGENT-VM.md`, «Свой GitHub и ssh у агента» |
 | GPG-ключ (подпись коммитов) | экспорт ключа | `gpg --import`, см. `system-plan.md` §6 |
 | Логин в приватный docker-registry | `registry` + `username` + `password/token` | `docker login --compat-auth-file ~/.docker/config.json <registry>` и ввести логин/пароль из Bitwarden (`docker` уже алиас на `podman`, см. `modules/nixos/podman.nix`; `--compat-auth-file` пишет сразу в формате и по пути, которые ждёт `docker-compose`, а не в эфемерный `podman`-овский `auth.json` под `/run/user/…`, который чистится при каждом логауте/перезагрузке) |
 

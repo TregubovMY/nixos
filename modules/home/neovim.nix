@@ -10,7 +10,7 @@
 # каждый плагин LazyVim по умолчанию. Не обходится -- это принятая цена
 # выбора LazyVim (запрошен) вместо полностью декларативной альтернативы вроде
 # nixvim.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, osConfig, ... }:
 let
   # Каждый файл ./neovim -> симлинк ПРЯМО на файл в checkout (2026-11-13,
   # просьба «конфиги только на чтение»): правка ~/.config/nvim/lua/... на месте
@@ -21,8 +21,10 @@ let
   # lazyvim.json, и switch не упирается в уже существующий каталог.
   # Новый файл: создать в modules/home/neovim/ и сделать switch (ссылку на
   # файл, созданный прямо в ~/.config/nvim, Nix не заведёт -- он останется вне
-  # git). Путь к checkout зашит, как у opencode (modules/home/opencode.nix).
-  repoDir = "${config.home.homeDirectory}/code/nixos/modules/home/neovim";
+  # git). Путь к checkout -- опция repoCheckout (hosts/common.nix, по умолчанию
+  # ~/code/nixos, куда его кладёт bin/install-host); если репозиторий лежит в
+  # другом месте, а опция не задана, ссылки будут битыми.
+  repoDir = "${osConfig.repoCheckout}/modules/home/neovim";
   files = dir:
     lib.concatLists (lib.mapAttrsToList
       (name: type:

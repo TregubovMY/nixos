@@ -20,6 +20,17 @@ sudo nixos-rebuild switch --flake .#$(hostname)  # собрать и перек�
 Flake видит только файлы, известные git: новый файл сначала `git add`
 (коммитить не обязательно).
 
+### Локальные настройки и `make`
+
+Личное и корпоративное (идентичность git, CA, DNS VPN, папки VM) лежит вне git,
+в `~/.config/nixos-local/` (README, «Локальные настройки»). Чтобы сборка их
+увидела, собирать через `make`: `make check`, `make dry HOST=<имя>`,
+`make switch HOST=<имя>` — он добавляет `--override-input local
+path:~/.config/nixos-local`. Голый `sudo nixos-rebuild switch --flake .#<имя>`
+соберёт систему без них (и предупредит). Новая личная настройка — в
+`~/.config/nixos-local/default.nix` (это обычный модуль NixOS) и обновить копию
+в Bitwarden; новый **механизм** с опцией — в репозиторий, значения — туда.
+
 ## Откатиться
 
 - В меню загрузки выбрать предыдущую версию (их там несколько).

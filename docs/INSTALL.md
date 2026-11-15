@@ -71,9 +71,10 @@ sudo systemctl restart nix-daemon
 - [ ] Гибернация: `systemctl hibernate` → запуск → пароль LUKS → сессия на месте.
 - [ ] VM агентов: `agent-vm up && agent-vm test` (подробно — docs/AGENT-VM.md).
 
-**Пустить агента (Claude) в VM по SSH** для проверки:
-`cd ~/code/nixos && git pull && bin/vm-ssh-on` — только в VM, только по
-ключу агента, до перезагрузки.
+**Пустить агента (Claude) в VM по SSH** для проверки: SSH по ключу в системе
+включён всегда (`modules/nixos/remote-access.nix`) — положить публичный ключ
+агента в `~/.ssh/authorized_keys` внутри VM. (Скрипт `bin/vm-ssh-on` с зашитым
+ключом убран 2026-11-13.)
 
 **Особенности VM, не ошибки:** погода DMS не грузится, если open-meteo
 заблокирован в сети (нужен прокси, раздел «После установки»); `sudo sbctl
@@ -95,6 +96,16 @@ lanzaboote (подписан загрузчик-«заглушка», ядро �
    bin/install-host mimir /dev/nvme0n1      # рабочий ПК — например work-pc
    ```
 
+## Локальные настройки — до установки
+
+Если поставить систему нужно сразу со своими настройками (идентичность git,
+корпоративные CA, DNS VPN, папки для VM агентов), положите каталог из Bitwarden
+в `~/.config/nixos-local/` на установочной системе **до** `bin/install-host`:
+скрипт подставит его сам и скопирует на установленную систему. Без него
+система ставится с заготовкой `local.example/`, а настройки добавляются позже
+(`make switch`). Имя пользователя — опция `mainUser` там же (по умолчанию
+`max`). Что это за каталог — README, «Локальные настройки».
+
 ## 3. После установки (и на VM, и на машине)
 
 1. Перезагрузка без флешки → пароль LUKS → вход `max`.
@@ -108,7 +119,7 @@ lanzaboote (подписан загрузчик-«заглушка», ядро �
    ```
 4. **Прокси (Throne)**: импорт VLESS-конфига из Bitwarden; маршрутизация —
    по умолчанию direct, через прокси только список доменов (jetbrains,
-   open-meteo, anthropic/claude, …), `rnds.pro` и рабочие подсети — direct
+   open-meteo, anthropic/claude, …), домены работодателя и рабочие подсети — direct
    (подробно — `REFERENCE.md`, «Прокси и рабочий VPN»).
 5. После прокси — RubyMine: `desktopApps.rubymine.enable = true` в
    `hosts/<эта-машина>/configuration.nix` (НЕ `common.nix` — это ломает
@@ -117,7 +128,7 @@ lanzaboote (подписан загрузчик-«заглушка», ядро �
    поднят, и соберёт пакет через него — см. `NIX-HOWTO.md`, «Собрать
    пакет, который блокируют без прокси»).
 6. **Рабочий VPN**: `nmcli connection import type openvpn file work.ovpn`.
-   DNS `172.22.1.1` для `rnds.pro` и `local` привязывается к поднятому VPN автоматически (dispatcher в `base.nix` ловит `vpn-up`, имя профиля не важно), руками ничего не нужно.
+   DNS рабочего VPN (`workVpnDns` в локальных настройках) привязывается к поднятому VPN автоматически (dispatcher в `base.nix` ловит `vpn-up`, имя профиля не важно), руками ничего не нужно.
 7. **Календарь**: `dcal account add google`.
 8. **Claude и VM агентов**: `claude`, затем `/login` (один логин в `~/.claude`);
    папки для VM — `agentVm.mounts` в конфиге хоста, docs/AGENT-VM.md.

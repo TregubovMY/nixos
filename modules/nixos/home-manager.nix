@@ -8,6 +8,7 @@
 # home-manager.users.<имя> здесь нет: он зависит от хоста (настоящее имя
 # пользователя), та же граница, что уже есть у users.users.* в этом
 # репозитории — см. docs/superpowers/specs/2026-08-11-home-manager-design.md.
+{ localInput, ... }:
 {
   # Повторно использует уже вычисленные pkgs самого хоста вместо второго
   # импорта nixpkgs -- дешевле, и nixpkgs.config.allowUnfree (задаётся на
@@ -17,4 +18,8 @@
   # Устанавливает home.packages в /etc/profiles/per-user/<имя> (современный
   # путь, встроенный в модули NixOS) вместо устаревшего ~/.nix-profile.
   home-manager.useUserPackages = true;
+  # Каталог локальных настроек (flake.nix, inputs.local) -- и модулям
+  # home-manager: оттуда берётся необязательный dms-session.json
+  # (modules/home/hyprland.nix, dmsSeed).
+  home-manager.extraSpecialArgs = { inherit localInput; };
 }

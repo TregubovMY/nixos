@@ -37,6 +37,19 @@ export NIX_CONFIG
 
 die() { echo "install-host: $*" >&2; exit 1; }
 
+# Локальные настройки вне git (flake.nix, inputs.local): идентичность git,
+# корпоративные CA и т.п. Если каталог положен заранее (из Bitwarden), система
+# ставится сразу с ними; нет каталога -- ставится с заготовкой local.example,
+# настройки добавляются позже через `make switch`.
+local_dir="${NIXOS_LOCAL:-$HOME/.config/nixos-local}"
+local_flags=()
+if [ -f "$local_dir/default.nix" ]; then
+  local_flags=(--override-input local "path:$local_dir")
+  echo "==> Local settings: $local_dir"
+else
+  echo "==> No local settings in $local_dir -- installing with the local.example stub"
+fi
+
 host="${1:-}"
 disk="${2:-}"
 [ -n "$host" ] && [ -n "$disk" ] || die "usage: bin/install-host <machine-name> /dev/<disk>   (disks: lsblk -d)"
@@ -65,6 +78,11 @@ EOF
   git add "$hostdir/configuration.nix"
 fi
 
+# Имя основного пользователя -- опция mainUser конфигурации (hosts/common.nix;
+# по умолчанию max, другое задаётся в локальных настройках).
+user="$(nix eval --raw "${local_flags[@]}" ".#nixosConfigurations.$host.config.mainUser")"
+[ -n "$user" ] || die "could not read mainUser from the configuration"
+
 ram_kib="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
 swap_gib=$(( (ram_kib + 1048575) / 1048576 + 2 ))
 
@@ -85,6 +103,11 @@ facter_out="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#nixo
 sudo "$facter_out/bin/nixos-facter" -o "$hostdir/facter.json"
 sudo chown "$(id -u):$(id -g)" "$hostdir/facter.json"
 [ -s "$hostdir/facter.json" ] || die "facter.json was not produced"
+# Серийные номера железа (диски, платы, память) в git не нужны: конфигурации
+# из отчёта требуются только модели/драйверы (ревью 2026-11-13).
+jq_out="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#jq.bin)"
+"$jq_out/bin/jq" 'walk(if type == "object" then del(.serial) else . end)' "$hostdir/facter.json" > "$hostdir/facter.json.tmp"
+mv "$hostdir/facter.json.tmp" "$hostdir/facter.json"
 git add "$hostdir/facter.json"
 
 echo "==> 2/5 Partitioning $disk (disko: LUKS + btrfs; you'll set the LUKS passphrase)"
@@ -97,7 +120,7 @@ sudo NIX_CONFIG="$NIX_CONFIG" nix run "github:nix-community/disko/${DISKO_REV}" 
   ./hosts/disk-config.nix
 
 echo "==> 3/5 nixos-install .#$host (first attempt may fail at the bootloader step -- expected)"
-if ! sudo NIX_CONFIG="$NIX_CONFIG" nixos-install --no-root-passwd --flake ".#$host"; then
+if ! sudo NIX_CONFIG="$NIX_CONFIG" nixos-install --no-root-passwd --flake ".#$host" "${local_flags[@]}"; then
   # Ревью 2026-11-02: первая установка падает и по другим причинам
   # (сеть, eval, место на диске). Создание ключей лечит только случай «ключей
   # Secure Boot ещё нет»; если ключи уже есть, причина в чём-то другом, и
@@ -108,25 +131,31 @@ if ! sudo NIX_CONFIG="$NIX_CONFIG" nixos-install --no-root-passwd --flake ".#$ho
   fi
   echo "==> Creating Secure Boot keys inside /mnt and retrying"
   sudo nixos-enter --root /mnt -c 'sbctl create-keys'
-  sudo NIX_CONFIG="$NIX_CONFIG" nixos-install --no-root-passwd --flake ".#$host"
+  sudo NIX_CONFIG="$NIX_CONFIG" nixos-install --no-root-passwd --flake ".#$host" "${local_flags[@]}"
 fi
 
-echo "==> 4/5 Password for user max"
-until sudo nixos-enter --root /mnt -c 'passwd max'; do
+echo "==> 4/5 Password for user $user"
+until sudo nixos-enter --root /mnt -c "passwd $user"; do
   echo "passwd failed, try again"
 done
 
-echo "==> 5/5 Copying this repo (with $hostdir) to /home/max/code/nixos"
-sudo mkdir -p /mnt/home/max/code
-sudo cp -a . /mnt/home/max/code/nixos
-# uid/gid пользователя max так, как их видит установленная система, а не ISO.
-owner="$(sudo nixos-enter --root /mnt -c 'echo "$(id -u max):$(id -g max)"' | tail -n1)"
-sudo chown -R "$owner" /mnt/home/max/code
+echo "==> 5/5 Copying this repo (with $hostdir) to /home/$user/code/nixos"
+sudo mkdir -p "/mnt/home/$user/code"
+sudo cp -a . "/mnt/home/$user/code/nixos"
+# uid/gid пользователя так, как их видит установленная система, а не ISO.
+owner="$(sudo nixos-enter --root /mnt -c "echo \"\$(id -u $user):\$(id -g $user)\"" | tail -n1)"
+sudo chown -R "$owner" "/mnt/home/$user/code"
+if [ -f "$local_dir/default.nix" ]; then
+  # Локальные настройки -- туда же, где их ждёт Makefile на установленной системе.
+  sudo mkdir -p "/mnt/home/$user/.config"
+  sudo cp -a "$local_dir" "/mnt/home/$user/.config/nixos-local"
+  sudo chown -R "$owner" "/mnt/home/$user/.config"
+fi
 
 cat <<EOF
 
 ==> Done. Next steps (docs/INSTALL.md, "После установки"):
-  1. reboot, remove the USB stick, enter the LUKS passphrase, log in as max.
+  1. reboot, remove the USB stick, enter the LUKS passphrase, log in as $user.
   2. Secure Boot: firmware setup -> reset Secure Boot to Setup Mode, boot,
      sudo sbctl enroll-keys --microsoft, reboot, enable Secure Boot,
      check: bootctl status
@@ -134,5 +163,7 @@ cat <<EOF
      (in a VM rehearsal: don't push -- that facter.json describes the VM)
   4. Throne (VLESS from Bitwarden), then desktopApps.rubymine.enable = true
      in hosts/$host/configuration.nix (NOT hosts/common.nix: that would
-     turn it on for every machine) and: sudo nixos-rebuild switch --flake .#$host
+     turn it on for every machine) and: make switch HOST=$host
+     (make, not bare nixos-rebuild: it passes the local settings from
+     ~/.config/nixos-local; put them there from Bitwarden if not done yet)
 EOF

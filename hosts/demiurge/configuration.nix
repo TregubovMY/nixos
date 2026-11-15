@@ -11,20 +11,7 @@
   # любом ДРУГОМ хосте, до того как там появится ЕГО Throne).
   desktopApps.rubymine.enable = true;
 
-  # VM агентов (modules/nixos/agent-vm.nix) видит ровно эти папки хоста, по
-  # тем же путям (это были папки групп my/work-rnds старой agent-sandbox).
-  # Монтирование на запись -- это канал обратно на хост (подложенные
-  # .git/hooks, .envrc...): см. текст опции.
-  agentVm = {
-    mounts = [
-      { path = "/home/max/code/my"; }
-      { path = "/home/max/code/learn"; }
-      { path = "/home/max/code/sfedu"; }
-      { path = "/home/max/code/work/rnds"; }
-    ];
-    # kandev кладёт сюда worktree'ы своих задач, чтобы они были видны на хосте
-    # (внутри монтирования на запись ~/code/work/rnds; сама по себе не
-    # репозиторий git).
-    kandevTasksDir = "/home/max/code/work/rnds/.worktrees";
-  };
+  # Какие папки видит VM агентов (agentVm.mounts) и где kandev держит
+  # worktree'ы -- в локальных настройках (local.example/default.nix): это пути
+  # конкретного человека, а не свойство машины.
 }

@@ -14,8 +14,40 @@
 let
   # Отчёт о железе этой машины, рядом с её configuration.nix.
   hostFacter = ./. + "/${config.networking.hostName}/facter.json";
+  user = config.mainUser;
 in
 {
+  # Имя основного пользователя -- одно место вместо зашитого по модулям `max`
+  # (ревью 2026-11-13: репозиторий заявлен переносимым между людьми). Другой
+  # человек задаёт своё в локальных настройках (local.example/default.nix).
+  options.mainUser = lib.mkOption {
+    type = lib.types.str;
+    default = "max";
+    description = "Login name of the machine's main (human) user.";
+  };
+  # Где на машине лежит checkout этого репозитория: на него указывают
+  # «живые» симлинки ~/.config/nvim (modules/home/neovim.nix). bin/install-host
+  # кладёт его в ~/code/nixos; если держите в другом месте -- задайте здесь,
+  # иначе ссылки будут битыми (ревью 2026-11-13).
+  options.repoCheckout = lib.mkOption {
+    type = lib.types.str;
+    default = "${config.users.users.${user}.home}/code/nixos";
+    description = "Absolute path of this repository's checkout on the machine.";
+  };
+  options.localConfig = {
+    # Заготовка local.example ставит true; в своей копии строку удалить.
+    isExample = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Set by local.example only: the real local settings are not applied.";
+    };
+    dir = lib.mkOption {
+      type = lib.types.str;
+      default = "${config.users.users.${user}.home}/.config/nixos-local";
+      description = "Where the real local settings directory lives on the machine (flake.nix, inputs.local).";
+    };
+  };
+
   imports = [
     ./disk-config.nix # общая раскладка, сам диск выбирается при установке
     ../modules/nixos/secure-boot.nix # не boot.nix — lanzaboote
@@ -26,7 +58,8 @@ in
     ../modules/nixos/desktop-apps.nix
     ../modules/nixos/claude-managed.nix
     ../modules/nixos/firefox.nix
-    ../modules/nixos/corp-ca.nix # корпоративный CA RNDSOFT WWW (система + Firefox)
+    ../modules/nixos/corp-ca.nix # корпоративные CA (система + Firefox); значения -- в локальных настройках
+    ../modules/nixos/opencode.nix # конфиг opencode из локальных настроек (хост + VM)
     ../modules/nixos/exit-identity.nix # TZ exit-ноды для Firefox/Chrome (правдоподобность прокси)
     ../modules/nixos/hyprland.nix
     ../modules/nixos/greetd.nix
@@ -41,6 +74,7 @@ in
     ../modules/nixos/remote-access.nix # ssh + удалённый экран (vnc) + порты LocalSend
   ];
 
+  config = {
   # Появляется только после запуска bin/install-host на машине. Без него
   # хост всё равно вычисляется (так что `nix flake check` работает до
   # установки), но в initrd не будет настоящих драйверов накопителей — отсюда
@@ -48,7 +82,11 @@ in
   # не был создан.
   hardware.facter.reportPath = lib.mkIf (builtins.pathExists hostFacter) hostFacter;
   warnings = lib.optional (!builtins.pathExists hostFacter)
-    "hosts/${config.networking.hostName}/facter.json is missing: run bin/install-host on that machine (it writes the hardware report).";
+    "hosts/${config.networking.hostName}/facter.json is missing: run bin/install-host on that machine (it writes the hardware report)."
+    # Забытый --override-input (голый `nixos-rebuild` вместо `make switch`)
+    # молча убрал бы корпоративные CA, идентичность git и монтирования VM.
+    ++ lib.optional config.localConfig.isExample
+      "local settings are NOT applied (flake input `local` is the local.example stub): build with `make switch`/`make dry`, which pass --override-input local path:~/.config/nixos-local (flake.nix, inputs.local).";
 
   # Демон гостевого агента SPICE — только когда отчёт facter говорит, что это
   # гость QEMU/KVM (репетиция в VM, docs/INSTALL.md), и никогда на
@@ -100,11 +138,11 @@ in
   programs.zsh.enable = true;
 
   # Пароля здесь нет намеренно (см. заголовок): bin/install-host запускает
-  # `passwd max` внутри только что установленной системы. mutableUsers
+  # `passwd <mainUser>` внутри только что установленной системы. mutableUsers
   # остаётся по умолчанию (true), так что этот пароль переживает последующие
   # пересборки. У root пароля нет вовсе — nixos-install --no-root-passwd —
   # администрирование через sudo из группы wheel.
-  users.users.max = {
+  users.users.${user} = {
     isNormalUser = true;
     # networkmanager: управлять Wi-Fi без sudo (base.nix);
     # libvirtd: virt-manager без sudo (desktop-apps.nix §5.9);
@@ -117,7 +155,7 @@ in
     shell = pkgs.zsh;
   };
 
-  home-manager.users.max = {
+  home-manager.users.${user} = {
     imports = [
       ../modules/home/hyprland.nix
       ../modules/home/time-tracker.nix
@@ -132,11 +170,11 @@ in
       ../modules/home/calendar.nix
       ../modules/home/android.nix
       ../modules/home/opencode.nix
-      ../modules/home/glab.nix
       ../modules/home/corp-ca-chrome.nix
     ];
     home.stateVersion = "24.05";
   };
 
   system.stateVersion = "24.05"; # как у всех остальных хостов этого репозитория
+  };
 }

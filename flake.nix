@@ -87,16 +87,35 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # Локальные настройки человека/организации, которых в git НЕТ: идентичность
+  # git, корпоративные CA, DNS рабочего VPN, исключения прокси agent-vm,
+  # конфиг opencode, какие папки монтировать в VM (2026-11-13, просьба:
+  # «репа по максимуму независимая», значения -- из Bitwarden).
+  # По умолчанию -- пустая заготовка ./local.example (с ней репозиторий
+  # вычисляется и собирается у кого угодно). На своей машине настоящий
+  # каталог лежит в ~/.config/nixos-local (secure note в Bitwarden, README
+  # «Секреты») и подставляется при сборке:
+  #   --override-input local path:$HOME/.config/nixos-local
+  # Makefile делает это сам (`make check/dry/switch`), bin/install-host тоже.
+  # Почему input, а не файл из .gitignore или --impure: неотслеживаемые файлы
+  # flake не видит вовсе, а --impure снимает чистоту со всего вычисления;
+  # override-input оставляет его чистым и не трогает flake.lock.
+  # Каталог копируется в /nix/store (читается всеми): СЕКРЕТОВ в нём быть не
+  # должно, только имена/адреса. Забытый override виден сразу -- hosts/common.nix
+  # печатает предупреждение, пока подключена заготовка.
+  inputs.local = {
+    url = "path:./local.example";
+    flake = false;
+  };
+
   outputs =
-    { self, nixpkgs, disko, lanzaboote, home-manager, dank-material-shell, dank-calendar, microvm, ... }:
+    { self, nixpkgs, disko, lanzaboote, home-manager, dank-material-shell, dank-calendar, microvm, local, ... }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs {
         inherit system;
-        # Статус лицензий claude-code/opencode/chromium в nixpkgs нужно
-        # перепроверить при реализации (CLAUDE.md: проверять, а не
-        # предполагать) — выставлено true на всякий случай, чтобы пометка
-        # unfree не сломала сборку молча.
+        # Этот экземпляр pkgs нужен только проверкам ниже (checks.*); хосты
+        # получают allowUnfree отдельно, в hosts/common.nix.
         config.allowUnfree = true;
       };
     in
@@ -112,7 +131,12 @@
             (builtins.attrNames (nixpkgs.lib.filterAttrs (_: t: t == "directory") (builtins.readDir ./hosts)));
           mkHost = name: nixpkgs.lib.nixosSystem {
             inherit system;
+            # localInput -- путь к каталогу локальных настроек в store (см.
+            # inputs.local): модулям он нужен, чтобы взять оттуда необязательные
+            # файлы (opencode.json).
+            specialArgs = { localInput = local; };
             modules = [
+              (local + "/default.nix")
               disko.nixosModules.disko
               lanzaboote.nixosModules.lanzaboote
               home-manager.nixosModules.home-manager
