@@ -74,6 +74,7 @@ in
     ../modules/nixos/opencode.nix # конфиг opencode из локальных настроек (хост + VM)
     ../modules/nixos/exit-identity.nix # TZ exit-ноды для Firefox/Chrome (правдоподобность прокси)
     ../modules/nixos/hyprland.nix
+    ../modules/nixos/audio-rt.nix # без RLIMIT_RTTIME у pipewire-клиентов: quickshell иначе тихо убивается ядром
     ../modules/nixos/greetd.nix
     ../modules/nixos/nix-settings.nix
     ../modules/nixos/dev-databases.nix
