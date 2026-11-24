@@ -99,6 +99,18 @@ in
   # предупреждение, а bin/install-host отказывается продолжать, если отчёт
   # не был создан.
   hardware.facter.reportPath = lib.mkIf (builtins.pathExists hostFacter) hostFacter;
+
+  # `sudo make switch` запускает nix от root, а репозиторий принадлежит
+  # пользователю: libgit2 (встроенный в nix git-фетчер flake'ов) отказывается
+  # открывать чужой каталог -- "repository path ... is not owned by current
+  # user (libgit2 error code = 7)", найдено 2026-11-24 на шаге сборки
+  # nixos-rebuild. safe.directory в системном /etc/gitconfig (его читает и
+  # libgit2 под root) снимает проверку именно для этого checkout, а не для
+  # всего диска (в отличие от '*', которое bin/agent-vm ставит в одноразовой VM).
+  programs.git = {
+    enable = true;
+    config.safe.directory = [ config.repoCheckout ];
+  };
   warnings = lib.optional (!builtins.pathExists hostFacter)
     "hosts/${config.networking.hostName}/facter.json is missing: run bin/install-host on that machine (it writes the hardware report)."
     # Забытый --override-input (голый `nixos-rebuild` вместо `make switch`)
