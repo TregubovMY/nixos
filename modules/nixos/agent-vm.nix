@@ -340,6 +340,21 @@ in
           domain = lib.mkOption { type = lib.types.str; example = "llm.acme.example"; };
           ip = lib.mkOption { type = lib.types.str; example = "10.0.0.2"; };
           port = lib.mkOption { type = lib.types.port; default = 443; };
+    autoModeAllow = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "Reading files under /home/max/code/work/acme/app/config/keys and /home/max/code/work/acme/bruno-collections is allowed: test credentials of the project, mounted read-only" ];
+      description = ''
+        Prose rules for the `autoMode.allow` list of the Claude Code
+        classifier inside the VM (managed settings of the guest). Use it for
+        project directories with TEST credentials (mount them `ro` in
+        `mounts` first): in SENTINEL-1406 (2026-11-24) the classifier refused
+        `ls app/config/keys` and `bruno-collections` and the agent sat idle
+        for two hours. Rules are plain sentences, not patterns; the built-in
+        defaults are kept (`$defaults`). It is a hint to the classifier, not
+        a wall: the wall is the read-only mount.
+      '';
+    };
         };
       });
     };
@@ -755,7 +770,7 @@ in
           "L+ ${home}/.config/opencode/opencode.json - - - - /etc/opencode/opencode.json"
         ];
 
-        environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
+        environment.etc."claude-code/managed-settings.json".text = builtins.toJSON ({
           allowManagedPermissionRulesOnly = true;
           permissions = vmPermissions;
         };
@@ -840,7 +855,13 @@ in
           matchConfig.MACAddress = "02:00:00:a6:00:01";
           address = [ "${guestIp}/24" ];
           networkConfig.LinkLocalAddressing = "no";
-        };
+          # Формат -- https://code.claude.com/docs/en/auto-mode-config:
+          # списки прозаических правил, "$defaults" сохраняет встроенные.
+          # Проектные .claude/settings.json классификатор не читает, поэтому
+          # правило живёт здесь (managed), а не в проекте.
+        } // lib.optionalAttrs (cfg.autoModeAllow != [ ]) {
+          autoMode.allow = [ "$defaults" ] ++ cfg.autoModeAllow;
+        });
         networking.proxy = {
           default = proxyUrl;
           noProxy = noProxy;
@@ -1092,7 +1113,48 @@ in
           case ":$PATH:" in *":$GEM_HOME/bin:"*) ;; *) PATH="$GEM_HOME/bin:$PATH" ;; esac
           if [ -z "''${AGENT_VM_ENV:-}" ]; then
             export AGENT_VM_ENV=1
-            PATH="${claudeCode}/bin:${home}/.local/share/mise-vm/shims:${home}/.local/bin:$PATH:${npmPrefix}/bin"
+            PATH="${home}/.local/bin:$PATH:${npmPrefix}/bin"
+            # Приватный GitLab (packages/agent-gitlab.nix): токены лежат в
+            # agent-secrets/gitlab/*.token. Credential helper через
+            # GIT_CONFIG_* -- а не /etc/gitconfig: kandev подменяет
+            # GIT_CONFIG_SYSTEM файлом из host-share, так что системный
+            # конфиг гостя до git не доходит, а переменные наследуются всеми.
+            # Добавляем к чужим записям (счётчик), а не затираем их.
+            _n=''${GIT_CONFIG_COUNT:-0}
+            export "GIT_CONFIG_KEY_$_n=credential.useHttpPath" "GIT_CONFIG_VALUE_$_n=true"
+            export "GIT_CONFIG_KEY_$((_n + 1))=credential.helper" "GIT_CONFIG_VALUE_$((_n + 1))=agent-gitlab"
+            export GIT_CONFIG_COUNT=$((_n + 2))
+            unset _n
+            # Go ходит за приватными модулями сам (meta-запрос go-get=1 требует
+            # авторизации; git-хелпер для него недоступен), поэтому: GOPRIVATE --
+            # хосты из файлов токенов (мимо прокси и sumdb), GOAUTH=git -- токен
+            # берётся тем же credential helper'ом, по полному пути модуля.
+            # Без `set --`: файл подключают через `.`, и он затёр бы
+            # позиционные параметры вызывающего скрипта.
+            _hosts=""
+            for _f in ${secretsDir}/gitlab/*.token; do
+              [ -r "$_f" ] || continue
+              _hosts="$_hosts
+$(head -n1 "$_f" | cut -d' ' -f1)"
+            done
+            if [ -n "$_hosts" ]; then
+              # git по ssh в VM отключён (нет ключа), а remote'ы проектов
+              # заведены как git@хост:путь: для хостов с токеном подменяем на
+              # https, где работает credential helper.
+              for _h in $(printf '%s\n' "$_hosts" | sed '/^$/d' | sort -u); do
+                _n=$GIT_CONFIG_COUNT
+                export "GIT_CONFIG_KEY_$_n=url.https://$_h/.insteadOf" "GIT_CONFIG_VALUE_$_n=git@$_h:"
+                export "GIT_CONFIG_KEY_$((_n + 1))=url.https://$_h/.insteadOf" "GIT_CONFIG_VALUE_$((_n + 1))=ssh://git@$_h/"
+                export GIT_CONFIG_COUNT=$((_n + 2))
+              done
+              unset _h _n
+              if [ -z "''${GOPRIVATE:-}" ]; then
+                GOPRIVATE=$(printf '%s\n' "$_hosts" | sed '/^$/d' | sort -u | paste -sd, -)
+                export GOPRIVATE
+              fi
+              export GOAUTH="''${GOAUTH:-git ${home}}"
+            fi
+            unset _hosts _f
             export GOFLAGS="-modcacherw''${GOFLAGS:+ $GOFLAGS}"
             export CPATH=/run/current-system/sw/include
             export LIBRARY_PATH=/run/current-system/sw/lib
@@ -1178,6 +1240,24 @@ in
         systemd.services.docker-redis.unitConfig.RequiresMountsFor = lib.mkIf cfg.services [ "/var/lib/redis-agent" ];
 
         environment.systemPackages = with pkgs; [
+          # Обёртка claude и shims mise должны стоять ВПЕРЕДИ системного пути
+          # при каждом подключении файла, а не только при первом (сторож
+          # AGENT_VM_ENV ниже). Разбор SENTINEL-1406 (2026-11-24): в сессии
+          # агента `which go` вернул nix-go 1.27.3 раньше шима mise, и
+          # golangci-lint, собранный на go 1.27.0, падал на «could not import
+          # embed». Родительский процесс (kandev/агент) мог пересобрать PATH, а
+          # сторож повтор пропускал. Теперь оба каталога вырезаются из PATH и
+          # ставятся в голову заново -- повтор ничего не раздувает.
+          PATH=$(printf '%s' ":$PATH:" | ${pkgs.gnused}/bin/sed \
+            -e 's#:${claudeCode}/bin:#:#g' \
+            -e 's#:${home}/.local/share/mise-vm/shims:#:#g' \
+            -e 's#^:##' -e 's#:$##')
+          PATH="${claudeCode}/bin:${home}/.local/share/mise-vm/shims:$PATH"
+          # GOPROXY=off в окружении агента (часть сессий SENTINEL-1406) глушил
+          # govulncheck и `go mod download` -- VM ходит наружу через фильтрующий
+          # прокси, так что «off» здесь только мешает. Явный иной прокси
+          # (корпоративный, GOPROXY=https://...) не трогаем.
+          if [ "''${GOPROXY:-}" = off ]; then unset GOPROXY; fi
           git curl jq ripgrep fd tmux vim gnumake gcc nodejs mise
           # Системный Python (папка без пина mise падает сюда) сразу с PyYAML:
           # агенты парсят YAML через `import yaml` (2026-11-12). Python из mise
@@ -1267,6 +1347,40 @@ in
         };
 
         # nodejs + bash в `path`: kandev запускает Claude через
+          # Обёртка над mise: у `mise install/use/upgrade` код возврата ≠ 0,
+          # если не удалось «починить симлинки среды выполнения» в каталоге
+          # установок ХОСТА (MISE_SHARED_INSTALL_DIRS, смонтирован только для
+          # чтения: `failed to rebuild runtime symlinks ... Read-only file
+          # system`). Сами установки при этом уже лежат в mise-vm. Агент
+          # (SENTINEL-1406, 2026-11-24) принимал это за провал установки,
+          # бросал mise и собирал PATH из бинарников вручную. Обёртка меняет
+          # код на 0 ТОЛЬКО когда в stderr нет ни одной другой ошибки.
+          # hiPrio: тот же bin/mise, что у пакета выше.
+          (lib.hiPrio (writeShellScriptBin "mise" ''
+            case "''${1:-}" in
+              install|i|use|u|upgrade|up) ;;
+              *) exec ${mise}/bin/mise "$@" ;;
+            esac
+            err=$(${coreutils}/bin/mktemp)
+            trap '${coreutils}/bin/rm -f "$err"' EXIT
+            ${mise}/bin/mise "$@" 2>"$err"
+            rc=$?
+            ${coreutils}/bin/cat "$err" >&2
+            if [ "$rc" -ne 0 ] && ${gnugrep}/bin/grep -q 'runtime symlink' "$err" \
+               && ! ${gnugrep}/bin/grep -v -e 'runtime symlink' -e 'failed to rebuild' "$err" | ${gnugrep}/bin/grep -qi 'error'; then
+              echo "mise: ошибки симлинков в каталоге хоста (только чтение) проигнорированы, установка выполнена" >&2
+              rc=0
+            fi
+            exit $rc
+          ''))
+          # gitleaks: pre-commit проектов (lefthook) без него молча пропускал
+          # проверку секретов; poppler-utils -- pdftoppm для чтения PDF
+          # (приложенные ТЗ/спеки); gotestsum -- Makefile проектов на Go зовут
+          # его из PATH, шим mise его не находил (инструмент не закреплён).
+          gitleaks poppler-utils gotestsum
+          # gl-token, git-credential-agent-gitlab и обёртка glab: токен
+          # приватного GitLab выбирается по пути репозитория сам.
+          (callPackage ./packages/agent-gitlab.nix { inherit secretsDir; })
         # `npx @agentclientprotocol/claude-agent-acp` (и так же проверяет
         # модели); без npx в PATH юнита проверка падала с "Probe failed",
         # моделей 0 (найдено вживую 2026-11-02). npm нужен `sh` для скриптов
