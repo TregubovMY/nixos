@@ -134,6 +134,36 @@ sudo, он бы просто размонтировал. Пути только �
 - Запасной путь для разовых образов — `agentVm.dockerImages` / `docker-load`
   (копия образа из Docker хоста).
 
+## Что агент может запускать в VM сам (2026-11-24)
+
+Памятка по итогам SENTINEL-1406: чтобы агент не докладывал про «блокеры» по
+одному, а сразу знал, что где работает.
+
+| Что | Где и как | Условие |
+|---|---|---|
+| unit-тесты (`make test`, `go test`, `rspec`) | в VM, сразу | версия языка закреплена в `mise.toml`/`.tool-versions` (шим mise), иначе системная |
+| `make lint`, `make generate` (Go: golangci-lint, buf, protoc-gen-*) | в VM | инструменты ставит `mise install` (ошибки симлинков в RO-каталоге хоста обёртка `mise` гасит); если `buf` — «No executable found», `mise install --force buf@<версия>` |
+| Postgres, Redis | контейнеры VM с загрузки (loopback) | `agentVm.services` |
+| docker/compose проекта | Docker самой VM | образы из приватного Harbor — `docker pull` через зеркало (`registryMirror`), без логина в VM |
+| системные тесты (Chrome + тестовая ЕСИА) | в VM, headless Chromium | доступ к стенду есть (`curl` → 301); тестовые креды — в смонтированных каталогах проекта (`app/config/keys`, `bruno-collections`), чтение разрешено правилом `autoModeAllow` |
+| git fetch/push, CI | `git`, `glab ci status/retry` из VM | файл токена в `~/.config/agent-secrets/gitlab/`; пушить можно в feature-ветки, защищённые ветки — только Maintainer |
+| приватные Go-модули | `go mod download` | тот же токен (`GOPRIVATE`/`GOAUTH` выставляет `env.sh`) |
+| PDF в текст/картинки | `pdftoppm` | есть в VM |
+| pre-commit проектов (lefthook) | в VM | `gitleaks` есть |
+
+Предполётная проверка: `cd <проект> && agent-vm doctor` (или `agent-vm doctor <папка>`)
+прогоняет в VM тем же окружением, что у агента, все пункты разом: версии из `mise.toml`,
+инструменты из `Makefile`, шим `go`, `GOPROXY`, токен GitLab и `git ls-remote` по каждому
+remote, образы из compose, демон Docker, место на диске. Агенту стоит запускать её в
+начале задачи вместо того, чтобы натыкаться на блокеры по одному.
+
+Мелочи, на которых агенты теряли время (одна строка в PROCESS шаблона — B-пункты в `TODO.md`):
+- хук блокирует `sleep N; tail` — ждать через Monitor/фоновый запуск, а не `sleep`;
+- `cd x && grep …` иногда отклоняется правилом `~/.ssh/**` — писать `grep … путь/`;
+- `ask_user_question_kandev` падает при первом вызове без схемы — сначала загрузить через ToolSearch;
+- заголовок `create_task_kandev` ограничен по длине;
+- ветка `master` занята основным каталогом — слияние через `git -C <основной каталог>`.
+
 ## Доски и терминал в браузере
 
 - `http://127.0.0.1:38429` — kandev, `http://127.0.0.1:3080` — `dsh web`,
