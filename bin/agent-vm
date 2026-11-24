@@ -23,6 +23,9 @@
 #   agent-vm update                  обновить агентов из npm в VM (claude, opencode; версия плагина закреплена);
 #                                    автообновления нет -- только эта команда
 #   agent-vm status | urls | test | reset
+#   agent-vm doctor [ПАПКА]          предполётная проверка проекта в VM: инструменты mise, Makefile,
+#                                    токен/доступ GitLab, образы compose, Docker, GOPROXY, место на диске --
+#                                    всё сразу, а не по одному блокеру за раз
 #   agent-vm mounts                  что смонтировано (путь на хосте = путь в VM)
 #   agent-vm sessions                разложить сессии Claude: общие с VM -- только у смонтированных
 #                                    проектов (делается само при up/claude/opencode/shell)
@@ -377,6 +380,86 @@ case "$cmd" in
       set -- "${pats[@]}"
     fi
     docker_load "$@"
+    ;;
+  doctor)
+    # Проверка выполняется ВНУТРИ VM тем же окружением, что у агента (env.sh),
+    # одним скриптом -- чтобы агент (и вы) видели все блокеры сразу. Скрипт
+    # передаётся аргументом `bash -c`, а не через stdin: команды внутри
+    # (docker compose, git) читают stdin и съели бы остаток скрипта.
+    dir="$(cd "${2:-.}" && pwd -P)" || die "doctor: no such folder: ${2:-.}"
+    covered "$dir" || die "doctor: $dir is not mounted into the VM (agentVm.mounts)"
+    read -r -d '' doctor_script <<'DOCTOR' || true
+cd "$1" || exit 2
+fails=0; warns=0
+ok()   { echo "  ok    $*"; }
+bad()  { echo "  FAIL  $*"; fails=$((fails + 1)); }
+warn() { echo "  warn  $*"; warns=$((warns + 1)); }
+echo "== $(pwd)"
+
+echo "-- инструменты"
+if [ -f mise.toml ] || [ -f .mise.toml ] || [ -f .tool-versions ]; then
+  missing=$(mise ls --missing 2>&1 </dev/null | sed '/^$/d')
+  if [ -z "$missing" ]; then ok "версии из mise установлены"
+  else bad "не установлено по mise.toml: $(echo "$missing" | tr '\n' ';')  ->  mise install"; fi
+else
+  warn "нет mise.toml/.tool-versions: версии языков не закреплены (берутся системные)"
+fi
+if [ -f go.mod ]; then
+  case "$(command -v go 2>/dev/null)" in
+    */mise-vm/shims/go) ok "go: $(go version 2>/dev/null | cut -d' ' -f3) (шим mise)" ;;
+    "") bad "go не найден" ;;
+    *) warn "go не из шима mise ($(command -v go)): версия может не совпасть с mise.toml" ;;
+  esac
+fi
+if [ -f Makefile ]; then
+  for t in golangci-lint buf protoc protoc-gen-go protoc-gen-go-grpc protoc-gen-grpc-gateway protoc-gen-openapiv2 gotestsum gitleaks govulncheck openspec pdftoppm lefthook; do
+    if grep -qw -- "$t" Makefile; then
+      if command -v "$t" >/dev/null 2>&1; then ok "$t"; else bad "$t (нужен Makefile) не найден  ->  mise install / см. mise.toml"; fi
+    fi
+  done
+fi
+if [ -n "${GOPROXY:-}" ] && [ "$GOPROXY" = off ]; then bad "GOPROXY=off: go mod/govulncheck не скачают модули"; fi
+
+echo "-- GitLab"
+remotes=$(git remote 2>/dev/null </dev/null)
+if [ -z "$remotes" ]; then warn "это не git-репозиторий или нет remote"; fi
+for r in $remotes; do
+  url=$(git remote get-url "$r" 2>/dev/null </dev/null)
+  case "$url" in
+    https://*|http://*|ssh://*) hp=${url#*://}; hp=${hp#*@} ;;
+    *@*:*) hp=${url#*@}; hp=${hp/://} ;;
+    *) continue ;;
+  esac
+  hp=${hp%.git}
+  if gl-token "$hp" >/dev/null 2>&1; then ok "токен GitLab для $hp найден"
+  else warn "нет токена для $hp (~/.config/agent-secrets/gitlab/*.token): git fetch/push и glab не заработают"; continue; fi
+  if timeout 20 git ls-remote --heads "$r" HEAD >/dev/null 2>&1 </dev/null; then ok "git ls-remote $r"
+  else bad "git ls-remote $r не прошёл (токен не подходит или нет сети)"; fi
+done
+
+echo "-- Docker"
+if docker info >/dev/null 2>&1 </dev/null; then
+  ok "демон Docker отвечает"
+  for f in docker-compose*.y*ml compose*.y*ml; do
+    [ -f "$f" ] || continue
+    for img in $(docker compose -f "$f" config --images 2>/dev/null </dev/null); do
+      if docker image inspect "$img" >/dev/null 2>&1 </dev/null; then ok "образ $img"
+      else warn "образа $img ($f) нет локально: docker pull (приватный Harbor — через зеркало, если имя в registryMirror)"; fi
+    done
+  done
+else
+  bad "демон Docker не отвечает (sudo systemctl status docker)"
+fi
+
+echo "-- ресурсы"
+free_gb=$(df -BG --output=avail "$HOME" 2>/dev/null | tail -n1 | tr -dc '0-9')
+if [ -n "$free_gb" ] && [ "$free_gb" -lt 5 ]; then bad "на диске home свободно ${free_gb} ГБ"; else ok "диск home: свободно ${free_gb:-?} ГБ"; fi
+
+echo "== итог: проблем $fails, предупреждений $warns"
+[ "$fails" -eq 0 ]
+DOCTOR
+    exec ssh "${ssh_opts[@]}" "$vm_user@$guest_ip" \
+      ". /etc/agent-vm/env.sh && exec bash -c $(printf '%q' "$doctor_script") doctor $(printf '%q' "$dir")"
     ;;
   mounts)
     echo "$mounts"
