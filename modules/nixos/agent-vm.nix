@@ -322,24 +322,24 @@ in
         options = {
           path = lib.mkOption { type = lib.types.str; example = "/home/max/code/my"; };
           ro = lib.mkOption { type = lib.types.bool; default = false; };
+          exclude = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            example = [ "secrets" "app/config/prod" ];
+            description = ''
+              Subdirectories of `path` (relative paths) that the VM must not
+              see at all: they appear EMPTY. The wall is on the host -- the
+              virtiofsd unit gets `InaccessiblePaths=` for them -- not in the
+              guest: the guest has passwordless sudo and would simply unmount
+              a tmpfs laid over the directory. A missing directory is
+              ignored. Applies after `agent-vm down && up` (the unit is not
+              restarted by `switch`).
+            '';
+          };
         };
       });
     };
 
-
-    privateAllow = lib.mkOption {
-      default = [ ];
-      description = ''
-        The ONLY private (RFC1918/VPN) destinations the VM may reach through
-        the filtering proxy, e.g. a corporate LLM gateway. Name, resolved
-        address and port must all match. They are reached straight from the
-        host (its routing table, VPN included), not through Throne.
-      '';
-      type = lib.types.listOf (lib.types.submodule {
-        options = {
-          domain = lib.mkOption { type = lib.types.str; example = "llm.acme.example"; };
-          ip = lib.mkOption { type = lib.types.str; example = "10.0.0.2"; };
-          port = lib.mkOption { type = lib.types.port; default = 443; };
     autoModeAllow = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -355,6 +355,20 @@ in
         a wall: the wall is the read-only mount.
       '';
     };
+
+    privateAllow = lib.mkOption {
+      default = [ ];
+      description = ''
+        The ONLY private (RFC1918/VPN) destinations the VM may reach through
+        the filtering proxy, e.g. a corporate LLM gateway. Name, resolved
+        address and port must all match. They are reached straight from the
+        host (its routing table, VPN included), not through Throne.
+      '';
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          domain = lib.mkOption { type = lib.types.str; example = "llm.acme.example"; };
+          ip = lib.mkOption { type = lib.types.str; example = "10.0.0.2"; };
+          port = lib.mkOption { type = lib.types.port; default = 443; };
         };
       });
     };
@@ -426,6 +440,44 @@ in
       '';
     };
 
+    registryMirror = lib.mkOption {
+      default = null;
+      description = ''
+        Pull-through cache of a PRIVATE Docker registry on the host: the VM
+        pulls images with a plain `docker pull <registry>/<path>` and never
+        sees any registry credentials. The request goes through the host,
+        which uses the login it already has (`docker login`, read from
+        `dockerConfig` when the registry service starts -- re-login on the
+        host, then `systemctl restart docker-registry`). Only paths from
+        `allow` are served (an nginx in front of the registry, GET/HEAD
+        only), so a compromised VM cannot pull other repositories of that
+        registry with the host user's rights.
+
+        How: the guest resolves the registry name to the host bridge address
+        (/etc/hosts), its Docker daemon bypasses the filtering proxy for it
+        and treats it as an insecure (plain HTTP, bridge-only) registry. A
+        side effect: `curl https://<registry>` from the VM goes to the host
+        too and fails -- API calls to that registry from the VM are not
+        supported, only `docker pull`.
+      '';
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          host = lib.mkOption { type = lib.types.str; example = "harbor.acme.example"; };
+          allow = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            example = [ "team" "libs/base" ];
+            description = "Repository path prefixes (the part after the registry name) the VM may pull: `team` allows `<host>/team/*`.";
+          };
+          dockerConfig = lib.mkOption {
+            type = lib.types.str;
+            default = "${config.users.users.${cfg.user}.home}/.docker/config.json";
+            defaultText = lib.literalExpression "\"\${home of agentVm.user}/.docker/config.json\"";
+            description = "Host docker config with the login for `host` (`docker login --compat-auth-file ~/.docker/config.json <host>`, README, section on secrets). Read by root when the service starts; the credentials go to a root-only file in /run, never to the Nix store.";
+          };
+        };
+      });
+    };
+
     upstream = {
       host = lib.mkOption { type = lib.types.str; default = "127.0.0.1"; };
       port = lib.mkOption {
@@ -452,7 +504,15 @@ in
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [ {
-    assertions = [
+    assertions = lib.optional (cfg.registryMirror != null) {
+        assertion = lib.all (p: builtins.match "[a-z0-9._/-]+" p != null) cfg.registryMirror.allow;
+        message = "agentVm.registryMirror.allow: only lowercase letters, digits and . _ / - (the values go into an nginx regex)";
+      } ++ map
+      (m: {
+        assertion = lib.all (e: e != "" && !(lib.hasPrefix "/" e) && !(lib.hasInfix ".." e)) m.exclude;
+        message = "agentVm.mounts[${m.path}].exclude: only relative paths without `..` are allowed";
+      })
+      cfg.mounts ++ [
       {
         # Файрвол ниже -- сырой iptables в extraCommands; на бэкенде nftables
         # правила молча не применились бы, и гость видел бы хост и LAN.
@@ -531,7 +591,13 @@ in
       # Только ESTABLISHED/RELATED: соединение, которое начинает гость, -- NEW.
       iptables -A agentvm-in -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
       iptables -A agentvm-in -p tcp -d ${hostIp} --dport ${toString proxyPort} -j ACCEPT
-      iptables -A agentvm-in -j DROP
+      ${lib.optionalString (cfg.registryMirror != null) ''
+        # Зеркало образов (registryMirror): 80 -- сам nginx; 443 закрыт
+        # ЯВНЫМ отказом, иначе docker сперва ждёт тайм-аут DROP'а на https,
+        # и только потом откатывается на http (insecure-registries).
+        iptables -A agentvm-in -p tcp -d ${hostIp} --dport 80 -j ACCEPT
+        iptables -A agentvm-in -p tcp -d ${hostIp} --dport 443 -j REJECT --reject-with tcp-reset
+      ''}      iptables -A agentvm-in -j DROP
       iptables -I INPUT 1 -i ${bridge} -j agentvm-in
 
       iptables -D FORWARD -i ${bridge} -j DROP 2>/dev/null || true
@@ -639,6 +705,17 @@ in
       });
     '';
 
+    # Исключённые подкаталоги (mounts[].exclude): стена на хосте. Юнит
+    # microvm-virtiofsd@agent -- ОДИН на все общие папки VM (supervisord внутри),
+    # так что пространство имён монтирования с InaccessiblePaths действует на
+    # все демоны сразу; для остальных папок это безвредно, путь внутри них
+    # просто не лежит. Дополнение юнита -- штатный drop-in microvm.nix
+    # (overrideStrategy = asDropin в nixos-modules/host). Префикс `-`: нет
+    # каталога -- не ошибка запуска. systemd подменяет каталог пустым узлом,
+    # поэтому root гостя (sudo) не может его "размонтировать" -- он не
+    # управляет хостом. Вживую проверить: `agent-vm shell ls -la <путь>` пусто.
+    systemd.services."microvm-virtiofsd@agent".serviceConfig.InaccessiblePaths =
+      lib.concatMap (m: map (e: "-${m.path}/${e}") m.exclude) cfg.mounts;
     # virtiofsd не стартует при отсутствующем источнике, и один
     # отсутствующий каталог держал бы всю VM выключенной: создаём их
     # (с владельцем-пользователем). Ревью 2026-11-02 (H1): правила должны
@@ -773,7 +850,13 @@ in
         environment.etc."claude-code/managed-settings.json".text = builtins.toJSON ({
           allowManagedPermissionRulesOnly = true;
           permissions = vmPermissions;
-        };
+          # Формат -- https://code.claude.com/docs/en/auto-mode-config:
+          # списки прозаических правил, "$defaults" сохраняет встроенные.
+          # Проектные .claude/settings.json классификатор не читает, поэтому
+          # правило живёт здесь (managed), а не в проекте.
+        } // lib.optionalAttrs (cfg.autoModeAllow != [ ]) {
+          autoMode.allow = [ "$defaults" ] ++ cfg.autoModeAllow;
+        });
 
         microvm = {
           hypervisor = "qemu";
@@ -855,13 +938,7 @@ in
           matchConfig.MACAddress = "02:00:00:a6:00:01";
           address = [ "${guestIp}/24" ];
           networkConfig.LinkLocalAddressing = "no";
-          # Формат -- https://code.claude.com/docs/en/auto-mode-config:
-          # списки прозаических правил, "$defaults" сохраняет встроенные.
-          # Проектные .claude/settings.json классификатор не читает, поэтому
-          # правило живёт здесь (managed), а не в проекте.
-        } // lib.optionalAttrs (cfg.autoModeAllow != [ ]) {
-          autoMode.allow = [ "$defaults" ] ++ cfg.autoModeAllow;
-        });
+        };
         networking.proxy = {
           default = proxyUrl;
           noProxy = noProxy;
@@ -923,7 +1000,18 @@ in
           enable = true;
           # Контейнеры получают прокси через ~/.docker/config.json
           # (DOCKER_CONFIG ниже); демон (загрузки) -- через daemon.json.
-          daemon.settings.proxies = dockerProxies;
+          daemon.settings = {
+            proxies = dockerProxies // lib.optionalAttrs (cfg.registryMirror != null) {
+              # Зеркало на мосту -- напрямую, а не через фильтрующий прокси
+              # (тот отбросил бы приватный адрес моста).
+              no-proxy = "${noProxy},${cfg.registryMirror.host}";
+            };
+          } // lib.optionalAttrs (cfg.registryMirror != null) {
+            insecure-registries = [ cfg.registryMirror.host ];
+          };
+        };
+        networking.hosts = lib.optionalAttrs (cfg.registryMirror != null) {
+          ${hostIp} = [ cfg.registryMirror.host ];
         };
         # cliPluginsExtraDirs: `docker compose` / `docker buildx` (синтаксис v2)
         # нужны плагины в пути поиска CLI; пакеты nixpkgs кладут их в
@@ -1111,6 +1199,24 @@ in
           export GEM_PATH="$GEM_HOME:"
           unset _agent_ruby
           case ":$PATH:" in *":$GEM_HOME/bin:"*) ;; *) PATH="$GEM_HOME/bin:$PATH" ;; esac
+          # Обёртка claude и shims mise должны стоять ВПЕРЕДИ системного пути
+          # при каждом подключении файла, а не только при первом (сторож
+          # AGENT_VM_ENV ниже). Разбор SENTINEL-1406 (2026-11-24): в сессии
+          # агента `which go` вернул nix-go 1.27.3 раньше шима mise, и
+          # golangci-lint, собранный на go 1.27.0, падал на «could not import
+          # embed». Родительский процесс (kandev/агент) мог пересобрать PATH, а
+          # сторож повтор пропускал. Теперь оба каталога вырезаются из PATH и
+          # ставятся в голову заново -- повтор ничего не раздувает.
+          PATH=$(printf '%s' ":$PATH:" | ${pkgs.gnused}/bin/sed \
+            -e 's#:${claudeCode}/bin:#:#g' \
+            -e 's#:${home}/.local/share/mise-vm/shims:#:#g' \
+            -e 's#^:##' -e 's#:$##')
+          PATH="${claudeCode}/bin:${home}/.local/share/mise-vm/shims:$PATH"
+          # GOPROXY=off в окружении агента (часть сессий SENTINEL-1406) глушил
+          # govulncheck и `go mod download` -- VM ходит наружу через фильтрующий
+          # прокси, так что «off» здесь только мешает. Явный иной прокси
+          # (корпоративный, GOPROXY=https://...) не трогаем.
+          if [ "''${GOPROXY:-}" = off ]; then unset GOPROXY; fi
           if [ -z "''${AGENT_VM_ENV:-}" ]; then
             export AGENT_VM_ENV=1
             PATH="${home}/.local/bin:$PATH:${npmPrefix}/bin"
@@ -1240,25 +1346,41 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
         systemd.services.docker-redis.unitConfig.RequiresMountsFor = lib.mkIf cfg.services [ "/var/lib/redis-agent" ];
 
         environment.systemPackages = with pkgs; [
-          # Обёртка claude и shims mise должны стоять ВПЕРЕДИ системного пути
-          # при каждом подключении файла, а не только при первом (сторож
-          # AGENT_VM_ENV ниже). Разбор SENTINEL-1406 (2026-11-24): в сессии
-          # агента `which go` вернул nix-go 1.27.3 раньше шима mise, и
-          # golangci-lint, собранный на go 1.27.0, падал на «could not import
-          # embed». Родительский процесс (kandev/агент) мог пересобрать PATH, а
-          # сторож повтор пропускал. Теперь оба каталога вырезаются из PATH и
-          # ставятся в голову заново -- повтор ничего не раздувает.
-          PATH=$(printf '%s' ":$PATH:" | ${pkgs.gnused}/bin/sed \
-            -e 's#:${claudeCode}/bin:#:#g' \
-            -e 's#:${home}/.local/share/mise-vm/shims:#:#g' \
-            -e 's#^:##' -e 's#:$##')
-          PATH="${claudeCode}/bin:${home}/.local/share/mise-vm/shims:$PATH"
-          # GOPROXY=off в окружении агента (часть сессий SENTINEL-1406) глушил
-          # govulncheck и `go mod download` -- VM ходит наружу через фильтрующий
-          # прокси, так что «off» здесь только мешает. Явный иной прокси
-          # (корпоративный, GOPROXY=https://...) не трогаем.
-          if [ "''${GOPROXY:-}" = off ]; then unset GOPROXY; fi
           git curl jq ripgrep fd tmux vim gnumake gcc nodejs mise
+          # Обёртка над mise: у `mise install/use/upgrade` код возврата ≠ 0,
+          # если не удалось «починить симлинки среды выполнения» в каталоге
+          # установок ХОСТА (MISE_SHARED_INSTALL_DIRS, смонтирован только для
+          # чтения: `failed to rebuild runtime symlinks ... Read-only file
+          # system`). Сами установки при этом уже лежат в mise-vm. Агент
+          # (SENTINEL-1406, 2026-11-24) принимал это за провал установки,
+          # бросал mise и собирал PATH из бинарников вручную. Обёртка меняет
+          # код на 0 ТОЛЬКО когда в stderr нет ни одной другой ошибки.
+          # hiPrio: тот же bin/mise, что у пакета выше.
+          (lib.hiPrio (writeShellScriptBin "mise" ''
+            case "''${1:-}" in
+              install|i|use|u|upgrade|up) ;;
+              *) exec ${mise}/bin/mise "$@" ;;
+            esac
+            err=$(${coreutils}/bin/mktemp)
+            trap '${coreutils}/bin/rm -f "$err"' EXIT
+            ${mise}/bin/mise "$@" 2>"$err"
+            rc=$?
+            ${coreutils}/bin/cat "$err" >&2
+            if [ "$rc" -ne 0 ] && ${gnugrep}/bin/grep -q 'runtime symlink' "$err" \
+               && ! ${gnugrep}/bin/grep -v -e 'runtime symlink' -e 'failed to rebuild' "$err" | ${gnugrep}/bin/grep -qi 'error'; then
+              echo "mise: ошибки симлинков в каталоге хоста (только чтение) проигнорированы, установка выполнена" >&2
+              rc=0
+            fi
+            exit $rc
+          ''))
+          # gitleaks: pre-commit проектов (lefthook) без него молча пропускал
+          # проверку секретов; poppler-utils -- pdftoppm для чтения PDF
+          # (приложенные ТЗ/спеки); gotestsum -- Makefile проектов на Go зовут
+          # его из PATH, шим mise его не находил (инструмент не закреплён).
+          gitleaks poppler-utils gotestsum
+          # gl-token, git-credential-agent-gitlab и обёртка glab: токен
+          # приватного GitLab выбирается по пути репозитория сам.
+          (callPackage ./packages/agent-gitlab.nix { inherit secretsDir; })
           # Системный Python (папка без пина mise падает сюда) сразу с PyYAML:
           # агенты парсят YAML через `import yaml` (2026-11-12). Python из mise
           # получает его через ~/.default-python-packages (modules/home/mise.nix).
@@ -1347,40 +1469,6 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
         };
 
         # nodejs + bash в `path`: kandev запускает Claude через
-          # Обёртка над mise: у `mise install/use/upgrade` код возврата ≠ 0,
-          # если не удалось «починить симлинки среды выполнения» в каталоге
-          # установок ХОСТА (MISE_SHARED_INSTALL_DIRS, смонтирован только для
-          # чтения: `failed to rebuild runtime symlinks ... Read-only file
-          # system`). Сами установки при этом уже лежат в mise-vm. Агент
-          # (SENTINEL-1406, 2026-11-24) принимал это за провал установки,
-          # бросал mise и собирал PATH из бинарников вручную. Обёртка меняет
-          # код на 0 ТОЛЬКО когда в stderr нет ни одной другой ошибки.
-          # hiPrio: тот же bin/mise, что у пакета выше.
-          (lib.hiPrio (writeShellScriptBin "mise" ''
-            case "''${1:-}" in
-              install|i|use|u|upgrade|up) ;;
-              *) exec ${mise}/bin/mise "$@" ;;
-            esac
-            err=$(${coreutils}/bin/mktemp)
-            trap '${coreutils}/bin/rm -f "$err"' EXIT
-            ${mise}/bin/mise "$@" 2>"$err"
-            rc=$?
-            ${coreutils}/bin/cat "$err" >&2
-            if [ "$rc" -ne 0 ] && ${gnugrep}/bin/grep -q 'runtime symlink' "$err" \
-               && ! ${gnugrep}/bin/grep -v -e 'runtime symlink' -e 'failed to rebuild' "$err" | ${gnugrep}/bin/grep -qi 'error'; then
-              echo "mise: ошибки симлинков в каталоге хоста (только чтение) проигнорированы, установка выполнена" >&2
-              rc=0
-            fi
-            exit $rc
-          ''))
-          # gitleaks: pre-commit проектов (lefthook) без него молча пропускал
-          # проверку секретов; poppler-utils -- pdftoppm для чтения PDF
-          # (приложенные ТЗ/спеки); gotestsum -- Makefile проектов на Go зовут
-          # его из PATH, шим mise его не находил (инструмент не закреплён).
-          gitleaks poppler-utils gotestsum
-          # gl-token, git-credential-agent-gitlab и обёртка glab: токен
-          # приватного GitLab выбирается по пути репозитория сам.
-          (callPackage ./packages/agent-gitlab.nix { inherit secretsDir; })
         # `npx @agentclientprotocol/claude-agent-acp` (и так же проверяет
         # модели); без npx в PATH юнита проверка падала с "Probe failed",
         # моделей 0 (найдено вживую 2026-11-02). npm нужен `sh` для скриптов
@@ -1686,5 +1774,73 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
         '')
       ];
     };
-  } ]);
+  } (lib.mkIf (cfg.registryMirror != null) (
+    let
+      rm = cfg.registryMirror;
+      registryPort = 5001; # только loopback; снаружи -- nginx ниже
+      allowed = lib.concatStringsSep "|" (map (lib.replaceStrings [ "." ] [ "\\." ]) rm.allow);
+      pass = ''
+        proxy_pass http://127.0.0.1:${toString registryPort};
+        proxy_set_header Host $host;
+        # Слои большие, а первый pull ждёт, пока реестр дотянет их с Harbor.
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 900s;
+        client_max_body_size 0;
+        limit_except GET HEAD { deny all; }
+      '';
+    in
+    {
+      # Реестр в режиме pull-through (distribution proxy): сам ходит в Harbor
+      # от хоста (его сеть/VPN, его доверенный CA) и кэширует слои. Читает
+      # только; push в такой реестр не принимается. Учётные данные -- из
+      # EnvironmentFile (distribution переопределяет конфиг REGISTRY_*), а не
+      # из конфигурации: та попала бы в /nix/store, читаемый всеми.
+      services.dockerRegistry = {
+        enable = true;
+        listenAddress = "127.0.0.1";
+        port = registryPort;
+        extraConfig.proxy.remoteurl = "https://${rm.host}";
+      };
+      # Логин берётся из уже существующего `docker login` хоста при КАЖДОМ
+      # старте службы (скрипт от root, "+"): отдельного аккаунта и копии пароля
+      # нет. Файл -- в /run (tmpfs), 0600, читает его systemd (root). Нет логина --
+      # реестр стартует без него и Harbor ответит 401 (видно в журнале).
+      # Значение в кавычках, \ и " экранированы: так systemd читает EnvironmentFile.
+      systemd.services.docker-registry.serviceConfig = {
+        RuntimeDirectory = "agent-vm-registry";
+        ExecStartPre = "+" + pkgs.writeShellScript "agent-vm-registry-login" ''
+          set -eu
+          out=/run/agent-vm-registry/credentials.env
+          umask 077
+          : > "$out"
+          auth=$(${pkgs.jq}/bin/jq -r --arg h ${lib.escapeShellArg rm.host} '.auths[$h].auth // empty' ${lib.escapeShellArg rm.dockerConfig} 2>/dev/null || true)
+          [ -n "$auth" ] || { echo "agent-vm-registry: no login for ${rm.host} in ${rm.dockerConfig}" >&2; exit 0; }
+          creds=$(printf '%s' "$auth" | ${pkgs.coreutils}/bin/base64 -d)
+          esc() { printf '%s' "$1" | ${pkgs.gnused}/bin/sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+          printf 'REGISTRY_PROXY_USERNAME="%s"\nREGISTRY_PROXY_PASSWORD="%s"\n' "$(esc "''${creds%%:*}")" "$(esc "''${creds#*:}")" > "$out"
+        '';
+        EnvironmentFile = "-/run/agent-vm-registry/credentials.env";
+      };
+
+      # Список разрешённых путей -- стена против «VM тянет любой образ
+      # реестра хостовыми кредами». Слушает ТОЛЬКО адрес моста; в
+      # межсетевом экране открыт только для agentbr (agentvm-in выше).
+      services.nginx = {
+        enable = true;
+        virtualHosts."agent-vm-registry-mirror" = {
+          listen = [{ addr = hostIp; port = 80; }];
+          locations."= /v2/".extraConfig = pass;
+          locations."~ ^/v2/(${allowed})/".extraConfig = pass;
+          locations."/".return = "403";
+        };
+      };
+      # Адрес моста при загрузке может появиться позже nginx: перезапускать
+      # (тот же приём, что у agent-vm-proxy).
+      systemd.services.nginx.serviceConfig = {
+        Restart = lib.mkForce "always";
+        RestartSec = lib.mkForce 2;
+      };
+    }
+  )) ]);
 }
