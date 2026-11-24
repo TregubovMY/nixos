@@ -24,6 +24,165 @@
 - [ ] KDE Connect с телефона в домашней сети по-прежнему находит машину.
 - [ ] Выход из сессии и вход обратно после правки `hyprland.nix` (UWSM, отдельный коммит).
 
+## Разбор сессий SENTINEL-1406 (2026-11-24): агент без помощи человека
+
+Источник — транскрипты `~/.claude/projects-vm/*sentinel-1406*` (UTC). Цепочка
+cpgofer: интервью (Opus) 12:46–13:24, реализация 13:35–16:07 (из них 2 ч 03 мин
+простоя 13:49–15:52 — ждали человека из-за отказа классификатора), ручное ревью
+16:09–16:22, «Готово» (GLM) 16:22–16:43. Часть пунктов — в репозитории шаблона
+`~/code/my/llm-dev-template` (из песочницы Claude туда не записать — правки
+делать отдельной сессией там).
+
+### VM (этот репозиторий)
+
+- [ ] **A1. Тестовые креды без человека.** Классификатор auto-режима отклонил
+      `ls` по `app/config/keys` и `bruno-collections` (13:48 и 16:01); агент
+      остановился и ждал. Нужна одна легальная точка: `~/.config/agent-secrets/test/<проект>.env`
+      только с тестовыми значениями (не прод) + правило в managed-settings VM
+      (`autoMode`/allow — формат сверить с докой Claude Code).
+      РЕШЕНО 2026-11-24: не копия, а каталоги кредов проекта (`bruno-collections`,
+      `app/config/keys`) монтируются в VM только для чтения (`mounts` с `ro = true`)
+      + allow-правило на эти пути. Минус, принятый осознанно: VM видит там всё, что
+      лежит в папке, — перед монтированием проверить, что прод-секретов там нет.
+      СДЕЛАНО 2026-11-24: опция `agentVm.autoModeAllow` → `autoMode.allow` в
+      managed-settings VM (+ `$defaults`). Каталоги и так смонтированы целиком
+      (`code/work/rnds`, на запись), отдельное ro-монтирование не нужно; отказывал
+      именно классификатор. Правило в `~/.config/nixos-local` уже добавлено (оба
+      пути sentinel). В проектный `.claude/settings.json` его положить нельзя:
+      `autoMode` оттуда не читается, а allow-правила проекта VM игнорирует
+      (`allowManagedPermissionRulesOnly`). Осталось человеку: убедиться, что в
+      каталогах нет прод-секретов, обновить копию в Bitwarden, `switch`,
+      `agent-vm down && up`. Ro-стена для подпапок внутри rw-монтирования — A5.
+- [ ] **A2. Приватный GitLab (`br.rnds.pro`).** Хост достижим (curl: 200/401), нет
+      только учётных данных: `go mod` на `observability` («no secure protocol»,
+      401) — агент руками собирал zip-прокси и `go.sum`; `git fetch/push/ls-remote`
+      нет, CI не видно, ветку вливал человек. Токен группы/проекта (Developer,
+      `api`+`read_repository`+`write_repository`; `api` нужен для перезапуска джоб/пайплайнов) → credential helper git (Go ходит через git) и
+      `GITLAB_TOKEN` для `glab` из `agent-secrets`; защита — protected branches
+      и теги (push только Maintainer). РЕШЕНО 2026-11-24: токен группы `sentinel/eshk`
+      по умолчанию + токены проектов там, где группа не подходит; файлы
+      `agent-secrets/gitlab/<группа-или-проект>.token` (имя хоста и путь в первой
+      строке), credential helper (`credential.useHttpPath=true`, самый длинный префикс пути)
+      выбирает токен по пути репозитория; `~/.netrc` не годится — привязан к хосту.
+      Создаёт токены человек в GitLab.
+      ПРОВЕРЕНО вживую 2026-11-24: `git ls-remote origin` и `glab ci status` из VM работают, `go list -m all` в cpgofer разрешает 174 модуля (`GOAUTH=git`, `GOPRIVATE` выставлены); `go mod download` на приватной зависимости с чистым кэшем — не проверен.
+      СДЕЛАНО 2026-11-24 (код): `packages/agent-gitlab.nix`
+      (`gl-token`, `git-credential-agent-gitlab`, обёртка `glab`), `GIT_CONFIG_*`,
+      `GOPRIVATE`, `GOAUTH=git ~` в `env.sh`; логика выбора проверена на фиктивных
+      файлах (проект перебивает группу, граница компонента пути, режим «только
+      хост»). Осталось человеку: файл токена, затем `switch`, `agent-vm down && up`,
+      проверка из VM: `git ls-remote`, `glab ci status`, `go mod download`. Риск:
+      `GOAUTH=git` в Go не проверен на приватном модуле — при провале запасной
+      путь `~/.netrc` с широким токеном хоста.
+- [ ] **A3. Тулчейн в VM.** `mise install` падает (`~/.local/share/mise` хоста — RO;
+      `failed to rebuild runtime symlinks`), `buf` «No executable found»,
+      `golangci-lint`/`protoc-gen-*`/`gotestsum` — `(missing)`; `go` из nix
+      (1.27.3) стоит раньше шима mise и не совпадает с версией сборки линтера
+      (1.27.0); нет `gitleaks` (пропуск проверки секретов в pre-commit), `pdftoppm`
+      (poppler) для PDF; govulncheck/`npx openspec` не качались (GOPROXY=off в части
+      сессий). Сделать: `mise install` в VM пишет только в `mise-vm`; shims раньше
+      nix-`go`; `gitleaks`, `poppler-utils`, `gotestsum` в пакеты VM; GOPROXY не `off`.
+      СДЕЛАНО 2026-11-24 (код, вживую не проверено — нужен `switch` + перезапуск VM):
+      причина «mise install падает» — не запись в `mise-vm` (там всё ставилось), а
+      код возврата ≠ 0 из-за починки симлинков в каталоге хоста (RO) → обёртка
+      `mise` в VM гасит ТОЛЬКО эту ошибку; PATH: обёртка claude и shims mise
+      переставляются в голову при каждом подключении `env.sh`; `GOPROXY=off`
+      снимается; добавлены `gitleaks`, `poppler-utils`, `gotestsum`. Не сделано:
+      «buf: No executable found» (лечилось `mise install --force`; смотреть после
+      перезапуска, повторится ли).
+- [ ] **A4. Docker-образы без кредов.** `crypton:0.10.0` не качался («no basic auth
+      credentials»). Уже есть `agentVm.dockerImages`/`docker-load` (копия с хоста).
+      Добавить `docker-load --pull` (хост тянет своими кредами, потом копия) и
+      маски `harbor/…` в локальные настройки. РЕШЕНО 2026-11-24: вместо этого — зеркало-кэш
+      на хосте (pull-through, креды Harbor только на хосте) с allowlist путей
+      репозиториев; VM делает обычный `docker pull`, daemon.json указывает на
+      зеркало. `docker-load --pull` оставить как запасной путь.
+      ПРОВЕРЕНО вживую 2026-11-24: `docker pull sentinel.harbor.rnds.pro/sentinel/crypton:0.10.0` из VM работает через зеркало.
+      СДЕЛАНО 2026-11-24: опция `agentVm.registryMirror`
+      (`host`, `allow`, `dockerConfig`): на хосте `services.dockerRegistry` в режиме
+      pull-through (loopback:5001) + nginx на адресе моста :80 с allowlist путей и
+      только GET/HEAD; в госте `/etc/hosts` → адрес моста, `insecure-registries`,
+      `no-proxy` у демона; 443 на мосту закрыт явным REJECT. Отдельного аккаунта нет:
+      при старте службы логин берётся из `~/.docker/config.json` хоста (там уже есть
+      `sentinel.harbor.rnds.pro`) и пишется в root-only файл в /run. В `nixos-local`
+      стоит `sentinel.harbor.rnds.pro` / `sentinel/*`. Осталось человеку: `switch`,
+      `agent-vm down && up`, проверка `agent-vm shell docker pull
+      sentinel.harbor.rnds.pro/sentinel/<образ>:<тег>`. Если логин хоста сменился —
+      `systemctl restart docker-registry`. Риски: используются права вашей учётки, а не
+      урезанного robot (сужает только allowlist путей); docker откатывается на http
+      только после отказа https (поэтому REJECT на 443); имя Harbor в VM смотрит на
+      хост, `curl https://…` к нему из VM не работает.
+- [ ] **A5. Исключение папок из монтирования.** Опция `agentVm.mounts[].exclude =
+      [ "относительный/путь" ]`: подкаталог не виден VM вовсе (не `ro`, а пусто).
+      Стена должна быть на хосте (virtiofsd), а не в госте — у гостя sudo,
+      tmpfs-перекрытие он снимет. РЕШЕНО 2026-11-24: стена на хосте — `InaccessiblePaths=`/
+      `TemporaryFileSystem=` в юните virtiofsd (сначала проверить, что microvm.nix
+      даёт дополнить юнит; иначе `BindPaths` на пустой каталог).
+      СДЕЛАНО 2026-11-24 (код, вживую не проверено): `agentVm.mounts[].exclude` →
+      `InaccessiblePaths=-<путь>` в drop-in `microvm-virtiofsd@agent` (microvm.nix
+      даёт `overrideStrategy = asDropin`, юнит один на все папки VM). Проверить
+      после `switch` + `agent-vm down && up`: `agent-vm shell ls -la <исключённый путь>`
+      пусто, и что остальные папки работают. Если virtiofsd не видит подмену
+      (свой sandbox) — запасной вариант `BindPaths` на пустой каталог.
+- [ ] **A6. Предполётная проверка.** `agent-vm doctor <папка>`: по `mise.toml`/
+      `Makefile`/`compose` показать разом, чего нет (инструменты, креды, образы,
+      доступ к GitLab/Harbor/ЕСИА), чтобы агент не докладывал про блокеры по одному.
+- [ ] **A7. Автотесты «сразу».** Следствие A1+A3: `make test` (unit) в cpgofer шёл
+      сразу, не шли `make lint`/`generate` (A3) и системные тесты (Chrome + тестовая
+      ЕСИА: доступ есть — curl 301, нужны креды A1). Описать в `docs/AGENT-VM.md`,
+      какие тесты где запускаются.
+- [ ] **A8. Мелочи, найденные в сессиях:** хук блокирует `sleep N; tail` (в PROCESS —
+      «ждать через Monitor»); ложный отказ `grep` после `cd` («deny rule ~/.ssh/**»
+      — писать `grep path/`, не `cd x && grep`); первый вызов `ask_user_question_kandev`
+      падает без схемы (загрузить через ToolSearch заранее); `create_task_kandev` —
+      заголовок ≤ лимита; `master` занят основным каталогом — слияние через `git -C`.
+
+### Шаблон (`llm-dev-template`)
+
+- [ ] **B1. Ревью не сработало как задумано.** Quick/Bugfix: у шага «Ревью» нет
+      `prompt` и `auto_start_agent` — человек написал «запускай ревю кода» в
+      свободной сессии; в `cpgofer` нет `CLAUDE.local.md` и `scripts/checks`
+      (`.agents/` скопировали руками из esia-broker, онбординга не было), поэтому
+      `PROCESS.md` в сессию не попал: агент вызвал плагинный `engineering:code-review`
+      (не `code-reviewer`-субагента), не писал `ai-review.md`, не гонял checks,
+      не коммитил («а закомитить?»). Исправить: (1) промпт `[AI-REVIEW]` и автозапуск
+      на «Ревью» во всех потоках; (2) `init.sh` и `--update` проверяют наличие
+      `CLAUDE.local.md`/`scripts/checks`, иначе громко «проект не онбордён»; (3) в
+      PROCESS: «ревью только по `flows/review.md`, плагинные code-review не
+      использовать»; (4) каждый промпт шага начинается с «Read .agents/PROCESS.md».
+- [ ] **B2. Параллельные сессии в одной worktree.** Сессия реализации ещё жила, когда
+      человек открыл ручное ревью: она увидела 13 чужих изменённых файлов и была
+      прервана. В PROCESS: «чужие незакоммиченные изменения — стоп и сообщить, не
+      править»; правки ревью — в сессии ревью, не в сессии реализации.
+- [ ] **B3. Отчёт родителю дважды.** Первый (16:22:41) отправило ревью-сессия перед
+      `step_complete`, не прочитав `evidence/live-check.md`, и написало «живьём не
+      проверено»; второй (16:43:27) — «Готово» (GLM), с поправкой. Причина:
+      `subtasks.md` и промпт подзадачи говорят «при Готово», а ревью-сессия
+      PROCESS не видела. Исправить: отчёт шлёт только шаг «Готово», строит его из
+      файлов (`plan.md`, `evidence/`, `git log`), не из памяти; метка
+      `.reports/<KEY>/parent-report.sent` против повтора.
+- [ ] **B4. «Готово» ≈ 21 мин на GLM (16:22:49→16:43:27).** По родительскому
+      сообщению видно, что шаг сделал не «механику»: влил `origin/master` в ветку,
+      повторил `make lint`/`make test`, сверил отчёт, слил ветку в `develop`.
+      Часть времени обоснована (тесты после слияния), часть — нет (повторная
+      проверка отчёта, ожидание вопросов). Журнала GLM-сессии на хосте нет
+      (`opencode.db` внутри VM, `~/.local/share/opencode/`): выгрузить и
+      разобрать по ходам. Сделать: `scripts/finish <KEY>` — детерминированно
+      (run-metrics, checks, слияние) без LLM; LLM остаётся для ретро и вопросов;
+      метки времени подшагов в `run-metrics`.
+- [ ] **B5. Спека по умолчанию на Sonnet.** `setup.yml`: Спека/Интервью/Диагностика —
+      `claude-wait` вместо `opus-wait`; профиль `Opus` оставить для ручного выбора
+      (интервью cpgofer на Opus: 38 мин, 12,8 М токенов кэша, 73 тыс. вывода).
+- [ ] **B6. E2E → «Проверка в работе».** Сейчас шаг опциональный и для задач без UI
+      пишет «не применимо». Сделать общим: UI — Playwright MCP по DOM/accessibility-
+      снимку (текст; GLM не видит картинки), консоль и сеть; API/CLI — поднять
+      локальный стенд и прогнать живые запросы (в 1406 это сделал «слайс 9» и нашёл
+      расхождения; в cpgofer есть навык `verify`). Запускать после «Реализации»
+      автоматически, если план не говорит `verify: none`; скриншоты — только
+      Claude и по запросу.
+- [ ] **B7. kandev или обычный Claude Code.** Анализ — в ответе 2026-11-24; по
+      итогам решить: простые одно-репозиторные задачи — без досок.
+
 ## agent-vm
 
 - [ ] Запуск claude в папке, которой нет в `agentVm.mounts` — выбрать

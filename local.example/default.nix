@@ -65,5 +65,15 @@ in
   #   # Единственные приватные адреса, до которых VM можно дотянуться через
   #   # прокси (имя И адрес И порт должны совпасть все):
   #   privateAllow = [ { domain = "llm.acme.example"; ip = "10.0.0.2"; port = 443; } ];
+  #   # Каталоги с ТЕСТОВЫМИ кредами проекта: если они вне mounts -- добавить (ro = true) + правило для
+  #   # классификатора auto-режима (иначе он отказывает в `ls` по ним).
+  #   # Перед монтированием проверить, что прод-секретов в каталоге нет.
+  #   mounts = [ ... { path = "${home}/code/work/acme/app/config/keys"; ro = true; } ];
+  #   # Подкаталог, который VM не должна видеть вовсе (будет пустым; стена на хосте):
+  #   # mounts = [ { path = "${home}/code/work/acme"; exclude = [ "app/config/prod" ]; } ];
+  #   autoModeAllow = [ "Reading files under ${home}/code/work/acme/app/config/keys is allowed: test credentials, no production secrets" ];
+  #   # Образы приватного реестра без учётных данных в VM (зеркало-кэш на хосте;
+  #   # логин берётся из `docker login` хоста, ~/.docker/config.json):
+  #   registryMirror = { host = "harbor.acme.example"; allow = [ "team" ]; };
   # };
 }
