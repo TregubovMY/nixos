@@ -843,18 +843,29 @@ docker/podman на хосте снова `ask`; `impure-env` в Makefile раб�
 ## DMS убивается SIGKILL после обновления nixpkgs (2026-11-24)
 
 Симптом: моргание экрана и пропадающий тулбар. Причина — перезапуски
-`dms.service` (слои бара/обоев пересоздаются): 6 раз за сутки,
+`dms.service` (слои бара/обоев пересоздаются): десятки раз за сутки,
 `UI exited: signal: killed`, статус 137, без OOM (`oom_kill 0` во всех cgroup,
-systemd-oomd молчит), без coredump, Hyprland стабилен. Во всех 6 случаях за
+systemd-oomd молчит), без coredump, Hyprland стабилен. Во всех случаях за
 0–0.5 с до смерти `rtkit-daemon` писал «made thread … of process <quickshell> RT».
-rtkit пускает клиента, только если у него `RLIMIT_RTTIME` ≤ 200 мс; RT-поток,
-не засыпающий дольше, ядро убивает вместе с процессом, без записи в журнал.
-Не выяснено, почему поток не засыпает (звук уведомлений DMS, Qt Multimedia /
-pipewire). Подозреваемые изменения обновления: Qt 6.11.2→6.12.0, pipewire
-1.6.9→1.6.11, Hyprland 0.56.2→0.57.2 (dms-shell и quickshell прежние).
+
+Причина, проверена опытом (`PIPEWIRE_DEBUG=mod.rt:5 pw-cli info 0`):
+`libpipewire-module-rt` в клиенте ставит `RLIMIT_RTTIME = 0`
+(«clamping rt.time.soft from 18446744073709551615 to 0 because of RTKit»), хотя
+rtkit отдаёт `RTTimeUSecMax = 200000`. Воспроизводится на чистой базовой
+`client.conf`. Ядро проверяет лимит на первом тике, так что любой RT-поток
+клиента убивается вместе с процессом, молча. Клиенты без RT-потоков
+(wireplumber, лимит 0/0) живы; quickshell создаёт RT-поток на звук уведомления.
+Серверы pipewire/pipewire-pulse лимит не получают. Версия pipewire 1.6.9→1.6.11
+поменялась при том же обновлении (вероятная регрессия; апстримный баг не искал).
+
+Первая попытка (`rt.time.soft/hard = -1` вторым экземпляром модуля) **не
+работала**: `-1` и есть умолчание, которое урезается до 0; дубль модуля лишь
+повторно грузился поверх уже выставленного нулевого лимита (поднять его без
+root нельзя). Не повторять.
 
 Обход: `modules/nixos/audio-rt.nix` — drop-in `client.conf.d` с
-`rt.time.soft/hard = -1`; rtkit тогда откажет в RT, а убить некому. Проверка
-после `switch`: `journalctl --user -u dms | grep "signal: killed"` через
-несколько часов должен быть пуст. Не помогло — искать дальше (звуки DMS
-выключить в Settings → Sounds, либо откат на поколение 65).
+`context.properties.module.rt = false` (модуль у клиентов не грузится, лимит не
+трогается; проверено: `pw-mon` rttime 0/0 → unlimited). Цена — клиентские
+аудио-потоки без RT-приоритета. Проверка после `switch` и перезапуска DMS:
+`grep "realtime timeout" /proc/$(pgrep -f .quickshell-wra)/limits` должен дать
+`unlimited`, а `journalctl --user -u dms | grep "signal: killed"` — не расти.
