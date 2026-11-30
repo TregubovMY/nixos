@@ -297,6 +297,16 @@ Timeline). Данные локальные: `~/.local/share/activitywatch`. Не
   [issue #1190](https://github.com/quickshell-mirror/quickshell/issues/1190),
   фикс есть в открытом PR, не влит. Обход: перезапустить Bitwarden после
   полной загрузки DMS; системного фикса нет.
+- **`/proc/pressure/io` (PSI) показывает ~40–90% «дискового давления»,
+  хотя диск молчит** (найдено 2026-11-25 при разборе лагов): темы
+  Ghostty/Electron-приложений (VSCode, Bruno), спящие в `io_uring_enter`,
+  ядро ≥6.5 засчитывает как iowait, и PSI их считает стоящими на I/O —
+  известная проблема ([разбор на LKML, 2026-04](https://lkml.iu.edu/2604.1/05350.html),
+  у QEMU iothread то же). Признаки: счётчик копится с загрузки,
+  `procs_blocked` > 0 при пустом D-state, diskstats/delayacct ≈ 0. Реальной
+  нагрузки нет — не доверять io-PSI на этой машине (и в мониторинге), мерить
+  диск по `diskstats`/`iostat`. Чинить нечем: нужен `IORING_ENTER_NO_IOWAIT`
+  в самих приложениях.
 
 ## Горячие клавиши (сверх стандартных DMS)
 

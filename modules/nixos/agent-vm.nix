@@ -749,7 +749,8 @@ in
         export AGENT_VM_MOUNTS='${lib.concatStringsSep "\n" (map (m: m.path) projectMounts)}'
         export AGENT_VM_DOCKER_IMAGES=${lib.escapeShellArg (lib.concatStringsSep "\n" cfg.dockerImages)}
         export AGENT_VM_PORTS='${lib.concatStringsSep " " (lib.mapAttrsToList (n: p: "${n}=${toString p}") forwards)}'
-        export PATH=${lib.makeBinPath [ pkgs.openssh pkgs.coreutils pkgs.curl ]}:$PATH
+        # jq: разбор JSON сессий opencode в opencode_sync (bin/agent-vm)
+        export PATH=${lib.makeBinPath [ pkgs.openssh pkgs.coreutils pkgs.curl pkgs.jq ]}:$PATH
         exec ${pkgs.bash}/bin/bash ${../../bin/agent-vm} "$@"
       '')
     ];
@@ -912,6 +913,23 @@ in
             # там ~1.1 ГБ RAM (2026-11-02). Разреженный образ, очищается при
             # загрузке (boot.tmp.cleanOnBoot ниже).
             { image = "tmp.img"; mountPoint = "/tmp"; size = 20480; }
+            # Своп гостя (файл на томе -- swapDevices ниже). 2026-11-25, за
+            # один день ДВАЖДЫ: рабочая нагрузка (kandev ~1-2 ГБ + несколько
+            # процессов opencode по 150-400 МБ + кэш) упиралась в потолок 8 ГБ
+            # БЕЗ свопа, и ядро гостя убивало systemd --user, dbus, kandev и
+            # opencode -- «терминал завис, kandev не открывается», VM
+            # перезапускали руками. Своп превращает пик в замедление, а не в
+            # смерть служб; выгруженные страницы уходят в файл образа,
+            # освобождая RAM qemu на ХОСТЕ -- своп хоста выгружал бы qemu
+            # целиком и тормозил ВСЁ в VM (суточный запуск 2026-11-24 до него
+            # и дошёл: 1.5 ГБ swap peak у юнита). Файл на ext4, а не раздел:
+            # microvm.nix создаёт тома только с файловой системой
+            # (nixos-modules/microvm/options.nix), сырого блочного устройства
+            # под mkswap он не даёт; swapfile на ext4 поддерживается штатно
+            # (swapDevices.*.size создаёт файл сам). Размер тома меньше
+            # заявленного свопа не проверяется -- следить, что swapDevices
+            # ниже помещается.
+            { image = "swap.img"; mountPoint = "/var/lib/agent-swap"; size = 8192; }
           ] ++ lib.optionals cfg.services [
             # Данные Postgres / Redis (ниже): корень гостя -- tmpfs,
             # поэтому без диска каждый `down` сбрасывал бы базы данных.
@@ -927,6 +945,14 @@ in
         # онлайн-рост ext4 безопасен).
         fileSystems.${home}.autoResize = true;
         fileSystems."/var/lib/docker".autoResize = true;
+
+        # См. том swap.img выше (там, зачем своп в VM). Точка монтирования
+        # содержит своп-файл, а не данные: ничего автоизменяемого в нём нет.
+        # Порядок с монтированием тома обеспечен сам: служба mkswap-*, которую
+        # NixOS генерирует для своп-файла с size, имеет RequiresMountsFor
+        # каталога (nixos/modules/config/swap.nix), а своп-юнит из fstab её
+        # подтягивает. Пересоздаётся файл только при смене size.
+        swapDevices = [{ device = "/var/lib/agent-swap/swapfile"; size = 7800; }];
 
         # Статический адрес, без шлюза, без DNS-сервера: единственное, что
         # достижимо за пределами этого хоста, -- прокси. IPv6 выключен (прокси
@@ -995,6 +1021,23 @@ in
             })
             guarded;
         };
+
+        # Тот же OOMScoreAdjust, что у ttyd (см. комментарий там): nginx -- это
+        # единственный путь к kandev/терминалу из браузера хоста, без него
+        # вместо страниц 502/висящий коннект. Модуль nginx не открывает
+        # serviceConfig наружу -- поверх его юнита.
+        systemd.services.nginx.serviceConfig.OOMScoreAdjust = -500;
+
+        # Страховка от форк-штормов (инцидент шимов mise, 2026-11-25: цепочки
+        # mise по ~11 МБ каждая убили VM на 1574-м процессе). Гость убивает
+        # себя памятью задолго до исчерпания pid_max, так что лимит задач
+        # user.slice -- это «спусковой крючок» раньше OOM: fork получает
+        # EAGAIN, цепочка рассыпается об ошибку, агент видит stderr вместо
+        # висящей VM. 1024: потолок «1024 × 11 МБ» ≈ RAM VM с учётом свопа;
+        # обычной работе (сборки, десятки процессов на сессию) хватает с
+        # запасом. Службы kandev/dsh-web -- ниже, там свои TasksMax: они в
+        # system.slice, этот лимит их потомков не видит.
+        services.logind.settings.Login.UserTasksMax = 1024;
 
         virtualisation.docker = {
           enable = true;
@@ -1347,32 +1390,20 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
 
         environment.systemPackages = with pkgs; [
           git curl jq ripgrep fd tmux vim gnumake gcc nodejs mise
-          # Обёртка над mise: у `mise install/use/upgrade` код возврата ≠ 0,
-          # если не удалось «починить симлинки среды выполнения» в каталоге
-          # установок ХОСТА (MISE_SHARED_INSTALL_DIRS, смонтирован только для
-          # чтения: `failed to rebuild runtime symlinks ... Read-only file
-          # system`). Сами установки при этом уже лежат в mise-vm. Агент
-          # (SENTINEL-1406, 2026-11-24) принимал это за провал установки,
-          # бросал mise и собирал PATH из бинарников вручную. Обёртка меняет
-          # код на 0 ТОЛЬКО когда в stderr нет ни одной другой ошибки.
-          # hiPrio: тот же bin/mise, что у пакета выше.
-          (lib.hiPrio (writeShellScriptBin "mise" ''
-            case "''${1:-}" in
-              install|i|use|u|upgrade|up) ;;
-              *) exec ${mise}/bin/mise "$@" ;;
-            esac
-            err=$(${coreutils}/bin/mktemp)
-            trap '${coreutils}/bin/rm -f "$err"' EXIT
-            ${mise}/bin/mise "$@" 2>"$err"
-            rc=$?
-            ${coreutils}/bin/cat "$err" >&2
-            if [ "$rc" -ne 0 ] && ${gnugrep}/bin/grep -q 'runtime symlink' "$err" \
-               && ! ${gnugrep}/bin/grep -v -e 'runtime symlink' -e 'failed to rebuild' "$err" | ${gnugrep}/bin/grep -qi 'error'; then
-              echo "mise: ошибки симлинков в каталоге хоста (только чтение) проигнорированы, установка выполнена" >&2
-              rc=0
-            fi
-            exit $rc
-          ''))
+          # Обёртка над mise (packages/mise-wrapper.nix, ELF): маскирует rc≠0
+          # у `mise install/use/upgrade`, когда stderr содержит только ошибки
+          # «failed to rebuild runtime symlinks» в RO-каталоге установок
+          # ХОСТА (SENTINEL-1406, 2026-11-24; детали -- в шапке пакета).
+          # ОБЯЗАТЕЛЬНО ELF, а не скрипт: шимы mise -- симлинки на «mise из
+          # PATH», то есть на эту обёртку, а execve СКРИПТА подменяет argv[0]
+          # на путь скрипта, теряя имя шима. Баш-обёртка из-за этого
+          # 2026-11-25 (дважды за день, обе волны OOM) превратила любой
+          # `#!/usr/bin/env python3|node` в бесконечную цепочку mise
+          # (шим → обёртка → «mise script.py» → исполнение скрипта → shebang
+          # → шим → ...) по ~11 МБ на звено: 1574 процесса, 12 ГБ RAM +
+          # своп целиком, load 74, VM «упала». hiPrio: тот же bin/mise, что
+          # у пакета выше.
+          (lib.hiPrio (callPackage ./packages/mise-wrapper.nix { }))
           # gitleaks: pre-commit проектов (lefthook) без него молча пропускал
           # проверку секретов; poppler-utils -- pdftoppm для чтения PDF
           # (приложенные ТЗ/спеки); gotestsum -- Makefile проектов на Go зовут
@@ -1440,6 +1471,16 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
           serviceConfig = {
             User = cfg.user;
             WorkingDirectory = home;
+            # OOM 2026-11-25 (причина своп-тома выше) убивал и ttyd, и nginx:
+            # «терминал завис» выглядело одинаково, а вмешаться в VM (остановить
+            # задачи kandev, посмотреть dmesg) можно было только полным
+            # рестартом VM. -500, а не -1000: не «неубиваемый», а «последняя
+            # жертва» -- при настоящем исчерпании умрут большие процессы
+            # (opencode, kandev), а терминал останется рабочим. ttyd/nginx
+            # занимают единицы МБ, цена защиты нулевая. kandev НЕ защищён:
+            # он сам перезапускается (Restart=on-failure) и защищать его --
+            # значит систематически жертвовать агентами.
+            OOMScoreAdjust = -500;
             ExecStart = pkgs.writeShellScript "ttyd-start" ''
               args=()
               cred=/mnt/host-share/ttyd-credential
@@ -1494,6 +1535,10 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
           serviceConfig = {
             User = cfg.user;
             WorkingDirectory = home;
+            # Лимит на ВСЕХ потомков kandev (агенты, шимы, сборки): страховка
+            # от форк-штормов, см. services.logind.extraConfig выше. Служба в
+            # system.slice, UserTasksMax её не видит.
+            TasksMax = 1024;
             # kandev всегда кладёт worktree'ы задач в <KANDEV_HOME_DIR>/tasks и
             # не имеет для этого настройки (apps/backend/internal/worktree/provider.go
             # в kdlbs/kandev: "relocate via KANDEV_HOME_DIR, not a separate
@@ -1627,6 +1672,38 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
           timerConfig = { OnBootSec = "5min"; OnUnitActiveSec = "5min"; };
         };
 
+        # «proactive-reclaim» для ДИСКА home: та же идея -- чистить до сбоя, а
+        # не после. Кэши сборок в VM растут без предела (go-build -- главный:
+        # 8.2 ГБ на 2026-11-25), и home.img заполнялся целиком ДВАЖДЫ
+        # (2026-11-13 на 20 ГБ, 2026-11-25 на 30 ГБ): opencode/kandev не могут
+        # писать свои SQLite, npm падает на ENOSPC, «спустя время всё
+        # зависает». Увеличение диска лечит на время (20 -> 30 ГБ хватило на
+        # 12 дней), удаляются только ПЕРЕСОЗДАВАЕМЫЕ кэши: первый порог (85%) --
+        # go-build (`rm -rf`, а не `go clean -cache`: чистить должно работать
+        # и без установленного go; безопасность задокументирована в
+        # docs/AGENT-VM.md «Диск home в VM»), второй (92%) -- кэш npm и модули
+        # Go (~/go/pkg/mod: перекачаются через прокси, поэтому -- только когда
+        # совсем плохо). Раз в час: агенты заполняют диск за часы, не минуты.
+        systemd.services.agent-disk-keepfree = {
+          description = "agent-vm: drop rebuildable caches when the home disk approaches ENOSPC";
+          unitConfig.RequiresMountsFor = [ home ];
+          serviceConfig = { Type = "oneshot"; User = cfg.user; };
+          script = ''
+            usage=$(df --output=pcent ${home} | tail -n1 | tr -dc '0-9')
+            [ -n "$usage" ] || exit 0
+            echo "home disk usage: $usage%"
+            if [ "$usage" -ge 92 ]; then
+              rm -rf ${home}/.cache/go-build ${home}/.npm/_cacache ${home}/go/pkg/mod
+            elif [ "$usage" -ge 85 ]; then
+              rm -rf ${home}/.cache/go-build
+            fi
+          '';
+        };
+        systemd.timers.agent-disk-keepfree = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = { OnBootSec = "10min"; OnUnitActiveSec = "1h"; };
+        };
+
         # Агенты из npm в постоянный домашний каталог VM (~/.npm-global).
         # БЕЗ автообновления (2026-11-13, решение пользователя: «сам обновлю»;
         # до этого был суточный таймер `npm install -g <пакет>@latest` --
@@ -1719,6 +1796,9 @@ $(head -n1 "$_f" | cut -d' ' -f1)"
             WorkingDirectory = home;
             Restart = "always";
             RestartSec = 10;
+            # Форк-штормы: лимит потомков, см. services.logind.extraConfig
+            # (dsh запускает node-процессы и агентов, шимы mise среди них).
+            TasksMax = 1024;
             # Ждёт dsh-install (плагины читаются при старте), а не падает, пока
             # npm ещё качает; перестаёт ждать через 10 мин, чтобы сломанный
             # плагин не держал веб-интерфейс выключенным.

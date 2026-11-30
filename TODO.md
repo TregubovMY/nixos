@@ -24,6 +24,27 @@
 - [ ] KDE Connect с телефона в домашней сети по-прежнему находит машину.
 - [ ] Выход из сессии и вход обратно после правки `hyprland.nix` (UWSM, отдельный коммит).
 
+## После `make switch` (правки 2026-11-25: форк-шторм mise в VM)
+
+Первопричина обоих OOM 25.11: bash-обёртка mise как цель шимов теряла
+argv[0] (ядро подменяет его при execve скрипта), и любой
+`#!/usr/bin/env python3|node` превращался в бесконечную цепочку mise —
+1574 процесса × ~11 МБ = вся RAM + своп, load 74. Разбор —
+docs/AGENT-VM.md «Риски» и шапка `packages/mise-wrapper.nix`. Обёртка
+заменена на ELF (argv[0] сохраняется), сверху `TasksMax=1024` у
+kandev/dsh-web/user.slice — страховка от подобных штормов на будущее.
+
+- [ ] `sudo make switch HOST=demiurge`, затем `agent-vm up` (VM сейчас
+      остановлена; её шимы на диске указывают на /run/current-system/sw/bin/mise
+      и станут корректными сами — там теперь ELF).
+- [ ] В VM: `file ~/.local/share/mise-vm/shims/python3` → «ELF», не «shell
+      script» (цель — /run/current-system/sw/bin/mise, обёртка).
+- [ ] В VM: `python3 -V`, `node -v`, `~/.npm-global/bin/dsh --version`
+      отвечают мгновенно; скрипт с shebang python3 печатает «ok», а не
+      молча висит.
+- [ ] Час спустя: `agent-vm shell "pgrep -c -x mise"` не растёт, `free -m`
+      без деградации, в `journalctl -u microvm@agent` нет OOM-убийств.
+
 ## Разбор сессий SENTINEL-1406 (2026-11-24): агент без помощи человека
 
 Источник — транскрипты `~/.claude/projects-vm/*sentinel-1406*` (UTC). Цепочка
@@ -171,9 +192,9 @@ cpgofer: интервью (Opus) 12:46–13:24, реализация 13:35–16:
       сообщению видно, что шаг сделал не «механику»: влил `origin/master` в ветку,
       повторил `make lint`/`make test`, сверил отчёт, слил ветку в `develop`.
       Часть времени обоснована (тесты после слияния), часть — нет (повторная
-      проверка отчёта, ожидание вопросов). Журнала GLM-сессии на хосте нет
-      (`opencode.db` внутри VM, `~/.local/share/opencode/`): выгрузить и
-      разобрать по ходам. Сделать: `scripts/finish <KEY>` — детерминированно
+      проверка отчёта, ожидание вопросов). Журнал GLM-сессии выгружается на хост
+      с 2026-11-25 (`agent-vm opencode-sync <папка worktree>`; раньше
+      `opencode.db` был только внутри VM): разобрать по ходам. Сделать: `scripts/finish <KEY>` — детерминированно
       (run-metrics, checks, слияние) без LLM; LLM остаётся для ретро и вопросов;
       метки времени подшагов в `run-metrics`.
 - [ ] **B5. Спека по умолчанию на Sonnet.** `setup.yml`: Спека/Интервью/Диагностика —

@@ -62,6 +62,13 @@ in
   # agentVm = {
   #   mounts = [ { path = "${home}/code/my"; } { path = "${home}/code/work/acme"; } ];
   #   kandevTasksDir = "${home}/code/work/acme/.worktrees";
+  #   # Ресурсы VM под конкретную машину (дефолты -- 8 ГБ RAM / 30 ГБ home):
+  #   # поднять RAM, если ядро гостя убивает процессы по OOM (журнал хоста:
+  #   # `journalctl -u microvm@agent | grep -i oom`), и home -- когда его
+  #   # заполняют кэши сборок (агент-vm.nix сам чистит их при 85%/92%, см.
+  #   # agent-disk-keepfree); действует после `agent-vm down && up`.
+  #   memoryMiB = 12288;
+  #   homeDiskMiB = 40 * 1024;
   #   # Единственные приватные адреса, до которых VM можно дотянуться через
   #   # прокси (имя И адрес И порт должны совпасть все):
   #   privateAllow = [ { domain = "llm.acme.example"; ip = "10.0.0.2"; port = 443; } ];

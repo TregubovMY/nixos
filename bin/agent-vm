@@ -12,7 +12,11 @@
 #   agent-vm down                    остановить её (диски остаются)
 #   agent-vm claude [аргументы claude...]
 #                                    claude-code в VM, в папке, где вы находитесь
-#   agent-vm opencode [аргументы...] opencode в VM (корпоративный GLM через LiteLLM), в этой папке
+#   agent-vm opencode [аргументы...] opencode в VM (корпоративный GLM через LiteLLM), в этой папке;
+#                                    по выходу его сессии выгружаются на хост (opencode-sync)
+#   agent-vm opencode-sync [ПАПКА] [--force]
+#                                    выгрузить сессии opencode папки (по умолчанию текущей) из VM
+#                                    на хост; --force -- обновить уже синхронизированные
 #   agent-vm shell [команда...]      оболочка (или команда) в VM, в папке, где вы находитесь
 #   agent-vm forward ПОРТ...         открыть 127.0.0.1:ПОРТ на хосте -> ПОРТ в VM (ssh -L, в фоне;
 #                                    5432 = её Postgres, 6379 = её Redis)
@@ -165,6 +169,76 @@ share_sessions() {
 # каталог проекта и падает: "TypeError: Expected path to be a non-empty string
 # at chdir" (жалоба 2026-11-13, `aiov`).
 quote_args() { [ "$#" -eq 0 ] || printf '%q ' "$@"; }
+
+# ---- Сессии opencode (VM -> хост), выгрузка -------------------------------
+# В отличие от Claude, opencode хранит сессии не файлами в каталоге проекта, а
+# в одной SQLite VM (~/.local/share/opencode): общего монтирования мало, сессию,
+# начатую в VM, на хосте не видно (жалоба 2026-11-25). Живой общий доступ к
+# БД через virtiofs исключён: SQLite + две машины с одновременной записью =
+# порча файла (opencode на хосте работает параллельно), поэтому -- выгрузка
+# штатными командами opencode: `session list` в VM перечисляет сессии проекта
+# (включая worktree'ы kandev -- они числятся за тем же git-проектом), каждая
+# выгружается `session export <id>` (JSON {info,messages}) и импортируется на
+# хосте `session import` с тем же id -- продолжать можно `opencode --continue`
+# в той же папке. Идемпотентно: повторный импорт существующего id -- no-op
+# ("Session already exists", проверено вживую 2026-11-25), так что синк после
+# каждой сессии ничего не дублирует. Ограничение: import НЕ обновляет уже
+# импортированную сессию -- сообщения, добавленные в VM ПОСЛЕ синка, доедут
+# только с --force (удалить и импортировать заново).
+# Куда импортировать: собственный каталог сессии, если он есть на хосте и «наш»
+# (в смонтированных папках или под ~/.kandev -- worktree'ы kandev видны на
+# хосте по тем же путям через симлинк), иначе каталог запуска: сессии удалённых
+# worktree'ов остаются доступными из каталога проекта.
+
+host_opencode() {
+  if [ -x "$AGENT_VM_HOME/.npm-global/bin/opencode" ]; then
+    printf '%s\n' "$AGENT_VM_HOME/.npm-global/bin/opencode"
+  elif command -v opencode >/dev/null 2>&1; then
+    command -v opencode
+  else
+    return 1
+  fi
+}
+
+opencode_sync() {
+  local dir="$1" force="$2" oc ids id tmp sdir rc=0 synced=0
+  oc="$(host_opencode)" || { echo "agent-vm: opencode не найден на хосте -- сессии не выгружены" >&2; return 0; }
+  # Не ошибка, если VM выключена или в VM нет opencode: сообщаем и молчим.
+  if ! ids="$(vm_ssh ". /etc/agent-vm/env.sh && cd $(printf '%q' "$dir") && opencode session list --format json" 2>/dev/null | jq -r '.[].id' 2>/dev/null)"; then
+    echo "agent-vm: не удалось получить список сессий opencode из VM -- сессии не выгружены" >&2
+    return 0
+  fi
+  [ -n "$ids" ] || return 0
+  for id in $ids; do
+    tmp="$(mktemp)"
+    if ! vm_ssh ". /etc/agent-vm/env.sh && cd $(printf '%q' "$dir") && opencode session export $id" >"$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
+      echo "agent-vm: не удалось выгрузить сессию $id -- пропущена" >&2
+      rc=1; rm -f "$tmp"; continue
+    fi
+    sdir="$(jq -r '.info.location.directory // empty' "$tmp" 2>/dev/null)"
+    if [ -n "$sdir" ] && [ -d "$sdir" ]; then
+      case "$sdir" in
+        "$AGENT_VM_HOME"/.kandev/*) ;;
+        *) covered "$sdir" || sdir="" ;;
+      esac
+    else
+      sdir=""
+    fi
+    [ -n "$sdir" ] || sdir="$dir"
+    if [ "$force" = "--force" ]; then
+      (cd "$sdir" && "$oc" session delete "$id") >/dev/null 2>&1 || true
+    fi
+    if (cd "$sdir" && "$oc" session import "$tmp" --directory "$sdir") >/dev/null 2>&1; then
+      synced=$((synced + 1))
+    else
+      echo "agent-vm: не удалось импортировать $id на хост" >&2
+      rc=1
+    fi
+    rm -f "$tmp"
+  done
+  echo "agent-vm: сессии opencode ($dir) выгружены на хост: $synced" >&2
+  return "$rc"
+}
 
 # Идентичность git без остальной настройки git хоста, для VM: агент коммитит
 # от вашего имени, а push/pull вы делаете на хосте (вашего ключа ssh в VM нет;
@@ -358,6 +432,17 @@ case "$cmd" in
     else
       remote="${prefix}bash -l"
     fi
+    if [ "$cmd" = opencode ]; then
+      # Без exec: после выхода из opencode выгрузить сессии на хост
+      # (opencode_sync выше). `|| rc=$?`, а не `rc=$?` после: скрипт с set -e
+      # умер бы на ненулевом выходе ssh (Ctrl-C в opencode) -- до синка.
+      # Сбой выгрузки не меняет код возврата сессии -- сообщение уже
+      # напечатано, а сама сессия завершилась штатно.
+      rc=0
+      ssh -t "${ssh_opts[@]}" "$vm_user@$guest_ip" "$remote" || rc=$?
+      opencode_sync "$workdir" "" || true
+      exit "$rc"
+    fi
     exec ssh -t "${ssh_opts[@]}" "$vm_user@$guest_ip" "$remote"
     ;;
   forward)
@@ -464,6 +549,23 @@ DOCTOR
   mounts)
     echo "$mounts"
     ;;
+  opencode-sync)
+    shift
+    dir="."
+    force=""
+    for a in "$@"; do
+      case "$a" in
+        --force) force="--force" ;;
+        *) dir="$a" ;;
+      esac
+    done
+    dir="$(cd "$dir" && pwd -P)" || die "opencode-sync: нет такой папки: $dir"
+    # Папка вне монтирований: сессии могут быть в VM только для неё же --
+    # предупреждаем, но не запрещаем (каталог запуска и так станет целью
+    # импорта).
+    covered "$dir" || echo "agent-vm: $dir не смонтирована в VM (agentVm.mounts) -- список сессий может быть пуст" >&2
+    opencode_sync "$dir" "$force"
+    ;;
   sessions)
     share_sessions
     ;;
@@ -541,7 +643,8 @@ EOF
     [ "$a" = y ] || die "cancelled"
     sudo systemctl stop "$unit"
     sudo rm -f /var/lib/microvms/agent/docker.img /var/lib/microvms/agent/home.img \
-      /var/lib/microvms/agent/postgres.img /var/lib/microvms/agent/redis.img
+      /var/lib/microvms/agent/postgres.img /var/lib/microvms/agent/redis.img \
+      /var/lib/microvms/agent/swap.img
     echo "disks removed; agent-vm up creates fresh ones. Mounted project folders are untouched."
     echo "The VM's Claude login lived on home.img: run 'agent-vm claude' and /login again."
     ;;
