@@ -20,6 +20,8 @@
     description = "Install JetBrains RubyMine (needs a proxy from RU networks, see comment).";
   };
 
+  options.desktopApps.orca.enable = lib.mkEnableOption "Orca Desktop on the NixOS host";
+
   config = {
     environment.systemPackages = with pkgs; lib.optionals config.desktopApps.rubymine.enable [
       # §5.4 IDE / редакторы
@@ -32,6 +34,31 @@
       # молчание `nix search` про unfree-пакет за доказательство, что его
       # больше нет; проверяйте через `NIXPKGS_ALLOW_UNFREE=1 nix eval --impure`.
       jetbrains.ruby-mine
+    ] ++ lib.optionals config.desktopApps.orca.enable [
+      (let
+        pname = "orca-ide";
+        version = "1.4.284";
+        src = fetchurl {
+          url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
+          hash = "sha256-e0TtbawTKoN4SRVmOP2pJtt0uU6gFL2kaATHsYGDmiA=";
+        };
+        contents = appimageTools.extract { inherit pname version src; };
+      in appimageTools.wrapType2 {
+        inherit pname version src;
+        extraInstallCommands = ''
+          install -Dm444 ${contents}/orca-ide.desktop "$out/share/applications/orca-ide.desktop"
+          substituteInPlace "$out/share/applications/orca-ide.desktop" \
+            --replace-fail 'Exec=AppRun %U' 'Exec=orca-ide %U'
+          cp -r ${contents}/usr/share/icons "$out/share/icons"
+        '';
+        meta = {
+          description = "Desktop workspace for coding agents";
+          homepage = "https://www.onorca.dev/";
+          license = lib.licenses.mit;
+          platforms = [ "x86_64-linux" ];
+          mainProgram = pname;
+        };
+      })
     ] ++ [
       vscode
       # Android Studio — запрошено live 2026-08-19, вне исходной нумерации
