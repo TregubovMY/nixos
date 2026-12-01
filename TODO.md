@@ -2,7 +2,7 @@
 
 Только открытое. Сделанное — в `docs/REQUESTS.md` (журнал), почему так — в
 `docs/REFERENCE.md` и `system-plan.md`. Рабочая машина `demiurge` установлена и
-работает (Throne, RubyMine, agent-vm с kandev и терминалом); пункты про неё,
+работает (Throne, RubyMine, agent-vm с терминалом); пункты про неё,
 которые уже работают, отсюда убраны 2026-11-02.
 
 ## После ближайшего `nixos-rebuild switch` на demiurge (правки 2026-11-02)
@@ -17,10 +17,9 @@
       смонтированной папке → на хосте `f` принадлежит max без setuid-root,
       `mknod` отказывает; `~/.claude/settings.json` в VM не пишется, логин и
       `claude --continue` работают.
-- [ ] agent-vm после `agent-vm down && agent-vm up`: `agent-vm status` даёт
-      `dsh -> 200` (в `dsh-install` добавлены `sh` и `pnpm`), `claude-npm-install`
-      активен, `claude --version` в VM совпадает с хостом, в kandev у Claude
-      видны модели (в PATH kandev добавлены `npx` и `sh`).
+- [ ] agent-vm после `agent-vm down && agent-vm up`: терминал и SSH
+      доступны, сервисы и пробросы dsh и Kandev отключены, версия
+      `claude --version` в VM совпадает с хостом.
 - [ ] KDE Connect с телефона в домашней сети по-прежнему находит машину.
 - [ ] Выход из сессии и вход обратно после правки `hyprland.nix` (UWSM, отдельный коммит).
 
@@ -298,3 +297,7 @@ cpgofer: интервью (Opus) 12:46–13:24, реализация 13:35–16:
   `remote-screen` с другого компьютера по Remmina, приём файла LocalSend, бан
   fail2ban (sshd и fail2ban на demiurge работают).
 - Anthropic: отдельный пул для `claude -p`/SDK приостановлен, может вернуться.
+
+## Расширение контейнерных сценариев agent-vm
+
+- [ ] После пилота с Docker и зеркалом на хосте проверить rootless Docker и совместимость Podman на том же Compose-проекте. Проверить Docker API и Testcontainers, если проект их использует, а также сеть, права на примонтированные папки и сохранность томов. Решить по результатам, нужен ли второй runtime.

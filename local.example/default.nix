@@ -61,7 +61,6 @@ in
   # ---- VM агентов (modules/nixos/agent-vm.nix) ------------------------------
   # agentVm = {
   #   mounts = [ { path = "${home}/code/my"; } { path = "${home}/code/work/acme"; } ];
-  #   kandevTasksDir = "${home}/code/work/acme/.worktrees";
   #   # Ресурсы VM под конкретную машину (дефолты -- 8 ГБ RAM / 30 ГБ home):
   #   # поднять RAM, если ядро гостя убивает процессы по OOM (журнал хоста:
   #   # `journalctl -u microvm@agent | grep -i oom`), и home -- когда его

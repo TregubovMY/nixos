@@ -79,7 +79,6 @@ in
     ../modules/nixos/nix-settings.nix
     ../modules/nixos/dev-databases.nix
     ../modules/nixos/podman.nix
-    ../modules/nixos/agent-vm.nix # microVM с Docker для агентов, интернет только через фильтрующий прокси
     ../modules/nixos/diagnostics.nix # журнал подольше, трассировка вызывающего ssh, лог Bitwarden -> журнал
     ../modules/nixos/home-manager.nix
     ../modules/nixos/nix-ld.nix

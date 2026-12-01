@@ -284,6 +284,9 @@
     },
     "root": {
       "inputs": {
+        "agent-vm": [
+          "microvm"
+        ],
         "dank-calendar": "dank-calendar",
         "dank-material-shell": "dank-material-shell",
         "disko": "disko",

@@ -19,6 +19,9 @@ SYSTEM := x86_64-linux
 LOCAL_HOME := $(if $(SUDO_USER),$(shell getent passwd $(SUDO_USER) | cut -d: -f6),$(HOME))
 LOCAL ?= $(LOCAL_HOME)/.config/nixos-local
 LOCAL_FLAGS := $(if $(wildcard $(LOCAL)/default.nix),--override-input local path:$(LOCAL))
+AGENT_VM ?= $(LOCAL_HOME)/code/my/agent-vm
+AGENT_VM_FLAGS := $(if $(wildcard $(AGENT_VM)/flake.nix),--override-input agent-vm path:$(AGENT_VM))
+HOST_INPUT_FLAGS := $(LOCAL_FLAGS) $(AGENT_VM_FLAGS)
 
 # Локальный смешанный слушатель SOCKS+HTTP у Throne (inbound_socks_port в его
 # собственном ~/.config/Throne/config/throne.db) -- тот, который нужен
@@ -53,20 +56,20 @@ endef
 .PHONY: check check-full dry vm switch disko-test agents-update
 
 check:
-	nix flake check --no-build $(LOCAL_FLAGS)
+	nix flake check --no-build $(HOST_INPUT_FLAGS)
 
 check-full:
-	nix flake check -L $(LOCAL_FLAGS)
+	nix flake check -L $(HOST_INPUT_FLAGS)
 
 dry:
-	nixos-rebuild dry-build --flake .#$(HOST) $(LOCAL_FLAGS)
+	nixos-rebuild dry-build --flake .#$(HOST) $(HOST_INPUT_FLAGS)
 
 vm:
-	$(call with_proxy_if_up,nixos-rebuild build-vm --flake .#$(HOST) $(LOCAL_FLAGS))
+	$(call with_proxy_if_up,nixos-rebuild build-vm --flake .#$(HOST) $(HOST_INPUT_FLAGS))
 	./result/bin/run-*-vm
 
 switch:
-	$(call with_proxy_if_up,nixos-rebuild switch --flake .#$(HOST) $(LOCAL_FLAGS))
+	$(call with_proxy_if_up,nixos-rebuild switch --flake .#$(HOST) $(HOST_INPUT_FLAGS))
 
 # Агенты из npm на ХОСТЕ (~/.npm-global): автообновление выключено
 # (2026-11-13), обновляются только этой целью. В VM -- `agent-vm update`.

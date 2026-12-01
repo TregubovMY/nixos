@@ -26,6 +26,7 @@
 #   agent-vm docker-load             список agentVm.dockerImages (его же выполняет `up`)
 #   agent-vm update                  обновить агентов из npm в VM (claude, opencode; версия плагина закреплена);
 #                                    автообновления нет -- только эта команда
+#   agent-vm ssh-config              OpenSSH host entry for Orca
 #   agent-vm status | urls | test | reset
 #   agent-vm doctor [ПАПКА]          предполётная проверка проекта в VM: инструменты mise, Makefile,
 #                                    токен/доступ GitLab, образы compose, Docker, GOPROXY, место на диске --
@@ -49,11 +50,10 @@ unit=microvm@agent.service
 
 die() { echo "agent-vm: $*" >&2; exit 1; }
 
-# Гость сидит на частном мосту, доступном только с этого хоста, а его ключ
-# хоста меняется при каждом сбросе диска: закрепление ключа давало бы только
-# ложные тревоги, поэтому для этого одного адреса known_hosts отключён.
+# Ключ хоста хранится на постоянном томе гостя и закрепляется при первом
+# соединении. Общий alias позволяет CLI и Orca использовать одну запись.
 ssh_opts=(-i "$state_dir/id_ed25519" -o IdentitiesOnly=yes
-  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+  -o HostKeyAlias=agent-vm -o StrictHostKeyChecking=accept-new)
 vm_ssh() { ssh "${ssh_opts[@]}" -o ConnectTimeout=3 "$vm_user@$guest_ip" "$@"; }
 
 # Пароль веб-терминала (ttyd) VM: один на машину, лежит в share/ (гость
@@ -134,7 +134,6 @@ share_sessions() {
   while IFS= read -r d; do
     [ -z "$d" ] || prefixes+=("$(enc_path "$d")")
   done <<<"$mounts"
-  prefixes+=("$(enc_path "$AGENT_VM_HOME/.kandev")")
   is_shared() {
     for p in "${prefixes[@]}"; do
       case "$1" in "$p" | "$p"-*) return 0 ;; esac
@@ -217,10 +216,7 @@ opencode_sync() {
     fi
     sdir="$(jq -r '.info.location.directory // empty' "$tmp" 2>/dev/null)"
     if [ -n "$sdir" ] && [ -d "$sdir" ]; then
-      case "$sdir" in
-        "$AGENT_VM_HOME"/.kandev/*) ;;
-        *) covered "$sdir" || sdir="" ;;
-      esac
+      covered "$sdir" || sdir=""
     else
       sdir=""
     fi
@@ -576,6 +572,18 @@ DOCTOR
       || die "update failed: agent-vm shell journalctl -u agent-npm-update -n 50"
     vm_ssh bash -lc "'claude --version; opencode --version'" 2>/dev/null || true
     ;;
+  ssh-config)
+    cat <<EOF
+Host agent-vm
+    HostName $guest_ip
+    User $vm_user
+    IdentityFile "$state_dir/id_ed25519"
+    IdentitiesOnly yes
+    HostKeyAlias agent-vm
+    StrictHostKeyChecking accept-new
+    ForwardAgent no
+EOF
+    ;;
   status)
     systemctl is-active "$unit" || true
     for np in $ports; do
@@ -646,6 +654,7 @@ EOF
       /var/lib/microvms/agent/postgres.img /var/lib/microvms/agent/redis.img \
       /var/lib/microvms/agent/swap.img
     echo "disks removed; agent-vm up creates fresh ones. Mounted project folders are untouched."
+    echo "Remove the previous SSH host key after reset with: ssh-keygen -R agent-vm"
     echo "The VM's Claude login lived on home.img: run 'agent-vm claude' and /login again."
     ;;
   *)

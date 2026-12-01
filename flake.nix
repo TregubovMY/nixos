@@ -87,6 +87,9 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # A local checkout can replace the bundled VM during migration.
+  inputs.agent-vm.follows = "microvm";
+
   # Локальные настройки человека/организации, которых в git НЕТ: идентичность
   # git, корпоративные CA, DNS рабочего VPN, исключения прокси agent-vm,
   # конфиг opencode, какие папки монтировать в VM (2026-11-13, просьба:
@@ -109,7 +112,7 @@
   };
 
   outputs =
-    { self, nixpkgs, disko, lanzaboote, home-manager, dank-material-shell, dank-calendar, microvm, local, ... }:
+    { self, nixpkgs, disko, lanzaboote, home-manager, dank-material-shell, dank-calendar, microvm, agent-vm, local, ... }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs {
@@ -140,7 +143,9 @@
               disko.nixosModules.disko
               lanzaboote.nixosModules.lanzaboote
               home-manager.nixosModules.home-manager
-              microvm.nixosModules.host # microvm.vms.* для modules/nixos/agent-vm.nix
+              (agent-vm.nixosModules.agent-vm or {
+                imports = [ microvm.nixosModules.host ./modules/nixos/agent-vm.nix ];
+              })
               dank-material-shell.nixosModules.default
               # Опции home-manager у DMS и DankCalendar существуют, только
               # если их homeModules подмешаны через sharedModules, а одного
