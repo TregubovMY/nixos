@@ -58,7 +58,7 @@ in
   #   nickPrefix = "acme";          # ники в NSS-базе Chrome: acme-<имя>
   # };
 
-  # ---- VM агентов (modules/nixos/agent-vm.nix) ------------------------------
+  # ---- VM агентов (отдельный flake agent-vm) ------------------------------
   # agentVm = {
   #   mounts = [ { path = "${home}/code/my"; } { path = "${home}/code/work/acme"; } ];
   #   # Ресурсы VM под конкретную машину (дефолты -- 8 ГБ RAM / 30 ГБ home):

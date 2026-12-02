@@ -74,21 +74,9 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  # microvm.nix (astro/microvm.nix): запускает гостей NixOS как microVM на
-  # qemu/KVM под systemd (microvm@<имя>.service). Используется в
-  # modules/nixos/agent-vm.nix для VM агентов со своим ядром и Docker
-  # (дизайн: docs/superpowers/specs/2026-10-30-agent-vm-design.md).
-  # Импортируется только его ХОСТОВЫЙ модуль (ниже); гостевая сторона
-  # подтягивается через `microvm.vms.<имя>.config`. Следует за веткой по
-  # умолчанию, как disko: `nix flake update microvm` — отдельный коммит
-  # вместе с flake.lock.
-  inputs.microvm = {
-    url = "github:astro/microvm.nix";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-
-  # A local checkout can replace the bundled VM during migration.
-  inputs.agent-vm.follows = "microvm";
+  # No VM module by default. Makefile selects the separate checkout via
+  # --override-input agent-vm; the placeholder keeps host-only builds usable.
+  inputs.agent-vm.follows = "nixpkgs";
 
   # Локальные настройки человека/организации, которых в git НЕТ: идентичность
   # git, корпоративные CA, DNS рабочего VPN, исключения прокси agent-vm,
@@ -112,7 +100,7 @@
   };
 
   outputs =
-    { self, nixpkgs, disko, lanzaboote, home-manager, dank-material-shell, dank-calendar, microvm, agent-vm, local, ... }:
+    { self, nixpkgs, disko, lanzaboote, home-manager, dank-material-shell, dank-calendar, agent-vm, local, ... }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs {
@@ -143,9 +131,6 @@
               disko.nixosModules.disko
               lanzaboote.nixosModules.lanzaboote
               home-manager.nixosModules.home-manager
-              (agent-vm.nixosModules.agent-vm or {
-                imports = [ microvm.nixosModules.host ./modules/nixos/agent-vm.nix ];
-              })
               dank-material-shell.nixosModules.default
               # Опции home-manager у DMS и DankCalendar существуют, только
               # если их homeModules подмешаны через sharedModules, а одного
@@ -157,6 +142,12 @@
                 ];
               }
               (./hosts + "/${name}/configuration.nix")
+            ] ++ nixpkgs.lib.optionals (agent-vm ? nixosModules.agent-vm) [
+              agent-vm.nixosModules.agent-vm
+              ({ config, lib, ... }: {
+                agentVm.enable = lib.mkDefault true;
+                agentVm.timezone = lib.mkDefault config.exitIdentity.timezone;
+              })
             ];
           };
         in
@@ -237,8 +228,7 @@
         };
 
         # Дёшево (секунды, без VM): shellcheck каждого скрипта в bin/ и тесты
-        # bin/ai и bin/claude-sync с подставными заглушками (tests/ai-test.sh;
-        # jq нужен claude-sync). Подходит после
+        # bin/ai с подставными заглушками (tests/ai-test.sh). Подходит после
         # каждой правки: `nix build .#checks.x86_64-linux.scripts` или
         # `make test`.
         # (Раньше называлась agent-sandbox-cli; песочница и её тесты
