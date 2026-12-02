@@ -1,5 +1,7 @@
 # nixos
 
+
+Документы Software Factory находятся в `~/code/my/agent-toolkit/software-factory/`.
 Моя NixOS-конфигурация (flake): зашифрованный диск (LUKS + btrfs), Secure
 Boot, рабочий стол Hyprland + DankMaterialShell, home-manager, и microVM,
 в которой работают AI-агенты.
@@ -28,7 +30,7 @@ hosts/<машина>/        configuration.nix (имя машины) + facter.js
 hosts/disk-config.nix  разметка диска (диск и размер swap задаются при установке)
 modules/nixos/         системные модули: база, десктоп, Hyprland, Secure Boot, agent-vm…
 modules/home/          пользовательские: shell, neovim, ghostty, Hyprland/DMS…
-bin/                   install-host, agent-vm, ai, claude-sync
+bin/                   install-host, ai
 local.example/         заготовка локальных настроек (настоящие — вне git, см. ниже)
 ```
 
