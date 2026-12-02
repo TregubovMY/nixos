@@ -22,8 +22,7 @@
 #    - `nix flake check --no-build` точным текстом -- мимо песочницы
 #      (flakeCheckCommands ниже: в песочнице nix этот репозиторий не читает).
 #    ~/.npm-global и ~/.local/share/mise в allowWrite НЕТ намеренно: оттуда
-#    берутся бинарники, которые потом запускает сам пользователь (обёртка
-#    `claude` делает exec ~/.npm-global/bin/claude) -- запись туда была бы
+#    берутся бинарники, которые потом запускает сам пользователь -- запись туда была бы
 #    выходом из песочницы.
 #    Только хост: в VM граница -- гипервизор, песочница там не включается.
 #
@@ -36,19 +35,14 @@
 #    - allowManagedHooksOnly: выполняются только хуки из managed settings (их
 #      нет), хуки пользователя/проекта/плагинов игнорируются;
 #    - allowManagedMcpServersOnly + allowedMcpServers с ЕДИНСТВЕННЫМ сервером,
-#      который регистрируем мы сами (playwright, claude-sync), сопоставляется
+#      который задаёт managed-mcp.json (Playwright), сопоставляется
 #      по его команде (`serverCommand`), а НЕ по имени: запись serverName -- не
 #      средство безопасности, имена выбирает пользователь (здесь: агент).
 #      Документация: https://code.claude.com/docs/en/managed-mcp.md
 #
-# allowManagedPermissionRulesOnly здесь НЕ задан намеренно: списки
-# allow/ask/deny хоста живут в ~/.claude/settings.json (claude-code.nix) и
-# перестали бы действовать. Не покрыто: транскрипты и память в
-# ~/.claude/projects, общие с VM (поддельный транскрипт может направлять
-# `claude --continue`) -- см. docs/AGENT-VM.md, «Риски».
 { config, pkgs, ... }:
 let
-  claudeCode = pkgs.callPackage ./packages/claude-code.nix { };
+  claudePolicy = import ./packages/claude-code.nix { inherit pkgs; };
 
   # `nix flake check --no-build` МИМО песочницы -- ровно этими текстами команды
   # (2026-11-15). Зачем: в песочнице nix не может прочитать этот репозиторий.
@@ -84,10 +78,20 @@ in
   # "Prerequisites"); путь к bwrap дополнительно закреплён ниже.
   environment.systemPackages = [ pkgs.bubblewrap pkgs.socat ];
 
+  environment.etc."claude-code/managed-mcp.json".text = builtins.toJSON {
+    mcpServers.playwright = {
+      type = "stdio";
+      command = toString claudePolicy.playwrightMcp;
+      args = [ ];
+    };
+  };
+
   environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
     allowManagedHooksOnly = true;
     allowManagedMcpServersOnly = true;
-    allowedMcpServers = [{ serverCommand = [ claudeCode.playwrightMcp ]; }];
+    allowedMcpServers = [{ serverCommand = [ (toString claudePolicy.playwrightMcp) ]; }];
+    inherit (claudePolicy) permissions;
+    env.DISABLE_AUTOUPDATER = "1";
     sandbox = {
       enabled = true;
       bwrapPath = "${pkgs.bubblewrap}/bin/bwrap";

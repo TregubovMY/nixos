@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Тесты bin/ai и bin/claude-sync с подставными `claude` и `agent-vm`, которые записывают, как их
+# Тесты bin/ai с подставными `claude` и `agent-vm`, которые записывают, как их
 # вызвали. Секунды, без VM: запускается flake-проверкой `scripts` и `make test`.
 # (Тесты обёртки agent-sandbox живут в ветке `agent-sandbox`.)
 set -uo pipefail
@@ -49,21 +49,6 @@ ai --opencode --vm y
 expect grep -qx 'vm opencode y' "$tmp/ai.log"
 ai --vm --opencode
 expect grep -qx 'vm opencode' "$tmp/ai.log"
-
-# claude-sync: база побеждает для своих ключей, чужие ключи остаются,
-# исполняющие команды (hooks, statusLine) вычищаются; MCP сливается.
-t "claude-sync"
-cfg="$tmp/home/.claude"
-mkdir -p "$cfg"
-echo '{"model":"old","theme":"dark","hooks":{"x":1},"statusLine":{"command":"evil"}}' >"$cfg/settings.json"
-echo '{"mcpServers":{"mine":{"command":"a"}},"userID":"u"}' >"$cfg/.claude.json"
-echo '{"model":"new"}' >"$tmp/base.json"
-echo '{"mcpServers":{"playwright":{"command":"p"}}}' >"$tmp/mcp.json"
-(cd "$tmp" && env -i PATH="$PATH" HOME="$tmp/home" CLAUDE_BASE_SETTINGS="$tmp/base.json" CLAUDE_BASE_MCP="$tmp/mcp.json" \
-  bash "$repo_root/bin/claude-sync") >/dev/null 2>&1
-expect [ "$(jq -c . "$cfg/settings.json")" = '{"model":"new","theme":"dark"}' ]
-expect [ "$(jq -c '.mcpServers | keys' "$cfg/.claude.json")" = '["mine","playwright"]' ]
-expect [ "$(jq -r .userID "$cfg/.claude.json")" = u ]
 
 echo "ai tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -72,9 +72,7 @@
 
     '';
     shellAliases = {
-      # Та же причина, что и в bin/ai: интерактивный `claude` должен быть
-      # обёрткой (packages/claude-code.nix), даже если каталог node у mise (первый в PATH)
-      # содержит собственную копию.
+      # Предпочесть системный Claude Code старым npm-шимам mise.
       claude = "/run/current-system/sw/bin/claude";
       # ai (bin/ai): claude на хосте; `aiv` то же самое в VM агентов
       # (agent-vm, папка должна быть в agentVm.mounts). Сессии общие.

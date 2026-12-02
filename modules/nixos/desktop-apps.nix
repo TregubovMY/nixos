@@ -69,24 +69,18 @@
 
       # §5.5 AI-агенты для кода — пакеты уровня хоста для разового
       # интерактивного использования (system-plan.md §5.5); изолированный
-      # путь — VM агентов, modules/nixos/agent-vm.nix и docs/AGENT-VM.md.
-      # claude-code за обёрткой: базовые настройки и MCP (claude-sync),
-      # самообновляемая npm-установка (modules/nixos/packages/claude-code.nix).
-      # Намеренно заменяет голый claude-code -- каждый запускатель должен
-      # получать одни и те же настройки.
-      (callPackage ./packages/claude-code.nix { })
+      # путь — отдельный flake agent-vm, см. docs/AGENT-VM.md.
+      claude-code
+      (writeShellScriptBin "ai" (builtins.readFile ../../bin/ai))
       # opencode -- из npm (~/.npm-global, ставит modules/home/mise.nix,
       # opencodeNpm), не из nixpkgs: так же, как Claude Code, и сразу v2
       # (@opencode/cli). Здесь только команда-обёртка в системном PATH.
-      # Перед запуском -- скилы из плагинов Claude в каталог скилов opencode
-      # (packages/opencode-skills-sync.nix: без этого opencode их не видит).
       (writeShellScriptBin "opencode" ''
         oc="''${NPM_CONFIG_PREFIX:-$HOME/.npm-global}/bin/opencode"
         if [ ! -x "$oc" ]; then
           echo "opencode: нет $oc -- поставьте: make agents-update (или npm install -g --prefix ~/.npm-global @opencode/cli)" >&2
           exit 127
         fi
-        ${callPackage ./packages/opencode-skills-sync.nix { }}/bin/opencode-skills-sync || true
         exec "$oc" "$@"
       '')
       # GitHub CLI (2026-11-13): `gh auth login` один раз, токен -- в

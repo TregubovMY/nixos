@@ -77,7 +77,7 @@ switch:
 # (opencode.litellmPluginVersion в modules/nixos/opencode.nix), ставит её switch.
 agents-update:
 	mise exec node@lts -- npm install -g --prefix "$(HOME)/.npm-global" \
-		@anthropic-ai/claude-code@latest @opencode/cli@latest
+		@opencode/cli@latest
 
 disko-test:
 	nix build .#checks.$(SYSTEM).disko-luks-btrfs -L

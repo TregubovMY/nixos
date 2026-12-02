@@ -1,5 +1,10 @@
 # Агент в VM (agent-vm) — как пользоваться
 
+
+Реализация и CLI находятся в отдельной репе `~/code/my/agent-vm`.
+Makefile подключает её через `AGENT_VM` (по умолчанию этот путь). При
+прямом вызове Nix укажи `--override-input agent-vm path:/путь/к/agent-vm`,
+если локальные настройки содержат `agentVm`.
 Агенты с доступом к коду работают в **одной microVM** со своим ядром и своим
 Docker: если её взломают, ломается VM, а не хост и не ваша внутренняя сеть.
 Устройство и модель угроз — `docs/superpowers/specs/2026-10-30-agent-vm-design.md`,
@@ -90,7 +95,7 @@ systemd (корень гостя — tmpfs) ограничен 64 МБ. До 202
 | Skills, agents, commands, plugins, `CLAUDE.md` | видны, **только чтение** (монтирование virtiofs `ro`; `CLAUDE.md` — копия, обновляется при `agent-vm up`) — менять на хосте |
 | Docker | **нет**: свой демон, образы и тома в VM (`docker.img`, переживают перезапуск). Публичные образы VM качает сама (`docker pull` через прокси). Образы хоста не видны вживую — **копируются**: `agent-vm docker-load` (имена, маски, без тега = все теги, `--all`), а список `agentVm.dockerImages` — при каждом `agent-vm up`. Уже скопированные пропускаются, другой тег того же образа — просто `docker tag`; пересобранный на хосте — копируется заново при следующем `up`/`docker-load`. Приватный реестр: `docker login` в VM не сохранит токен (`DOCKER_CONFIG=/etc/agent-docker` только для чтения) — такие образы через `dockerImages`. Сокет хоста не пробрасывается никогда |
 | git | по умолчанию ваши имя, e-mail, `includeIf`-идентичности; **без вашего ssh и gpg** — пушить с хоста. Можно дать агенту **свои** GitHub и ssh-ключ — раздел «Свой GitHub и ssh у агента» |
-| Языки (mise) | рантаймы хоста, только чтение (`MISE_SHARED_INSTALL_DIRS`); свои установки и shims VM — в `~/.local/share/mise-vm`. Shims в `PATH` у всех процессов VM (терминалы, `aiv`, агенты kandev/dsh), версия — по `.tool-versions`/`mise.toml` папки, без пина — системная (у ruby системной нет). Гемы — в `~/.local/state/gems/<версия ruby>` VM (отдельно на каждую версию, с 2026-11-13; ранее поставленные в общий каталог нужно поставить заново). Заголовки системных библиотек для нативных гемов — в `CPATH`/`PKG_CONFIG_PATH`. Всё окружение — один файл `/etc/agent-vm/env.sh`. С 2026-11-24: обёртка claude и shims переставляются в голову `PATH` при каждом подключении файла (nix-`go` не перебивает шим); `GOPROXY=off` снимается; `mise install/use/upgrade` не считается упавшим из-за починки симлинков в RO-каталоге хоста (`failed to rebuild runtime symlinks`); в VM есть `gitleaks`, `poppler-utils` (`pdftoppm`), `gotestsum`. С 2026-11-25 обёртка mise — ELF (`packages/mise-wrapper.nix`): shims — симлинки на «mise из PATH», то есть на обёртку, а скрипт-обёртка теряла argv[0] (ядро подменяет его при execve скрипта) и любой `#!/usr/bin/env python3|node` превращала в бесконечную цепочку mise по ~11 МБ — дважды за 25.11 убило VM по OOM. Прерванная в VM `mise install` (прокси, таймауты) оставляет маркер `~/.local/state/mise/incomplete-installs/<tool>/<версия>/` — mise прячет такую версию ДАЖЕ из shared-установок хоста, `mise ls --missing` врёт, агенты переустанавливают (ruby в VM mise к тому же собирает из исходников — NixOS-дефолт, медленно). Лечение: `rm -rf ~/.local/state/mise/incomplete-installs` и хвосты `~/.local/share/mise-vm/{installs,downloads}/<tool>/<версия>`; тяжёлые рантаймы ставить на ХОСТЕ — в VM они подхватываются из shared мгновенно (проверено пробником 25.11: каталог, созданный в shared на хосте, виден в VM сразу) |
+| Языки (mise) | рантаймы хоста, только чтение (`MISE_SHARED_INSTALL_DIRS`); свои установки и shims VM — в `~/.local/share/mise-vm`. Shims в `PATH` у всех процессов VM (терминалы, `aiv`, агенты kandev/dsh), версия — по `.tool-versions`/`mise.toml` папки, без пина — системная (у ruby системной нет). Гемы — в `~/.local/state/gems/<версия ruby>` VM (отдельно на каждую версию, с 2026-11-13; ранее поставленные в общий каталог нужно поставить заново). Заголовки системных библиотек для нативных гемов — в `CPATH`/`PKG_CONFIG_PATH`. Всё окружение — один файл `/etc/agent-vm/env.sh`. С 2026-11-24: пакет Claude Code и shims переставляются в голову `PATH` при каждом подключении файла (nix-`go` не перебивает шим); `GOPROXY=off` снимается; `mise install/use/upgrade` не считается упавшим из-за починки симлинков в RO-каталоге хоста (`failed to rebuild runtime symlinks`); в VM есть `gitleaks`, `poppler-utils` (`pdftoppm`), `gotestsum`. С 2026-11-25 обёртка mise — ELF (`packages/mise-wrapper.nix`): shims — симлинки на «mise из PATH», то есть на обёртку, а скрипт-обёртка теряла argv[0] (ядро подменяет его при execve скрипта) и любой `#!/usr/bin/env python3|node` превращала в бесконечную цепочку mise по ~11 МБ — дважды за 25.11 убило VM по OOM. Прерванная в VM `mise install` (прокси, таймауты) оставляет маркер `~/.local/state/mise/incomplete-installs/<tool>/<версия>/` — mise прячет такую версию ДАЖЕ из shared-установок хоста, `mise ls --missing` врёт, агенты переустанавливают (ruby в VM mise к тому же собирает из исходников — NixOS-дефолт, медленно). Лечение: `rm -rf ~/.local/state/mise/incomplete-installs` и хвосты `~/.local/share/mise-vm/{installs,downloads}/<tool>/<версия>`; тяжёлые рантаймы ставить на ХОСТЕ — в VM они подхватываются из shared мгновенно (проверено пробником 25.11: каталог, созданный в shared на хосте, виден в VM сразу) |
 | Секреты для агентов | **одна папка** `~/.config/agent-secrets`, только чтение, тот же путь (токен шлюза LLM, общий с хостом; ключ ssh и токен GitHub агента, если заданы). Остальные секреты хоста в VM не видны. Корпоративный шлюз LLM (`agentVm.privateAllow` в локальных настройках: имя **и** адрес **и** порт) — единственное исключение из блокировки приватных адресов; нужен рабочий VPN на хосте. Claude Code запрещено читать эту папку правилами `deny` (`claude-code.nix`) — это защита от случайного чтения, не от намеренного: `cat` через скрипт/`sh -c` и сам opencode правила не останавливают. Настоящая изоляция — прокси на хосте, добавляющий заголовок (токена в VM тогда нет); пока не сделано |
 | ssh-ключи, ssh-agent, Bitwarden, `~/.ssh` | нет |
 | Сеть | только интернет через фильтрующий прокси; LAN, VPN, `podman0`, метаданные — нет |
@@ -279,6 +284,22 @@ bash-обёртке mise как цели шимов (см. таблицу выш
 переживает перезапуск на диске home. После сброса этого диска удали старую
 запись командой `ssh-keygen -R agent-vm`.
 
+Для восстановления Orca достаточно записать SSH-цель, пути репозиториев
+в VM и выбранный CLI агента. Настрой эти параметры в UI один раз.
+Полный профиль `~/.config/orca` нужен, если хочешь сохранить локальное
+состояние приложения. Копируй его после закрытия Orca в зашифрованный бэкап:
+в профиле есть данные сессий и ключи приложения.
+
+Git в госте преобразует SSH-адреса GitHub в HTTPS и использует фильтрующий
+прокси VM. Публичный репозиторий доступен без аккаунта. Для приватного
+репозитория Orca использует Git и `gh` в той среде, где работает worktree.
+Для SSH-worktree проверь `gh auth status --hostname github.com` внутри VM.
+Можно использовать отдельный токен GitHub с доступом к нужным репозиториям
+или добавить в Orca уже существующий checkout на примонтированном пути.
+Последний вариант позволяет работать с локальными refs, а обновление
+приватного remote выполнять с хоста.
+
+
 ## Git-конфигурация гостя
 
 В локальной конфигурации NixOS хоста можно задать отдельные настройки Git для VM.
@@ -303,6 +324,14 @@ agentVm.gitConfig = {
 
 ## Bitwarden Secrets Manager
 
+Для рабочих репозиториев на собственном GitLab используем отдельный токен
+проекта с согласованными правами. Источник токена — Bitwarden Secrets Manager:
+машинная учётка остаётся на хосте, VM получает только выделенный секрет
+через временный каталог службы в `/run`. Ручная раскладка токена по каталогам
+хоста для этого сценария не требуется. До настройки доставки VM-04/05
+открывай в Orca существующий checkout через SSH-цель и обновляй GitLab refs
+с хоста. Настройка адресов GitHub к этому сценарию не относится.
+
 Создай в Secrets Manager проект для этой VM и машинную учётку с правом
 `Can read` на проект. Сохрани токен машинной учётки в файле на хосте с
 владельцем root и правами `0600`. Конфигурация содержит путь файла и ID
@@ -322,9 +351,12 @@ agentVm.secretsManager = {
 В Secrets Manager запись GitLab содержит только токен бота. Служба
 `agent-vm-secrets.service` добавляет строку с адресом проекта для Git helper.
 Прочие записи экспортируются как есть. Гость видит каталог выдачи из `/run`
-через read-only virtiofs по прежнему пути `~/.config/agent-secrets`. При
+через read-only virtiofs по пути `/run/agent-vm-secrets`. OpenCode и GitLab
+helper используют этот каталог при включённом Secrets Manager. При
 настроенном Secrets Manager включи в список все нужные гостю тестовые
-секреты. Учётные данные Harbor использует зеркало на хосте.
+секреты. Учётные данные Harbor использует зеркало на хосте. После `make switch`
+и успешной выдачи перезапусти работающую VM через `agent-vm down && agent-vm up`,
+чтобы подхватить новую точку монтирования.
 
 При холодном старте VM может запуститься с пустым каталогом при ошибке
 Secrets Manager. Причина видна через `systemctl status agent-vm-secrets`.
@@ -350,25 +382,25 @@ Secrets Manager. Причина видна через `systemctl status agent-vm
 не класть: всё в этой папке при взломе VM считается украденным. Если провайдер
 прокси режет 22-й порт — в remote использовать `ssh.github.com:443`.
 
-### Общие настройки
+### Настройки Claude Code
 
-Один блок в `modules/nixos/packages/claude-code.nix` (`baseSettings`) —
-перед каждым запуском `claude` обёртка вливает его в `~/.claude/settings.json`
-(`claude-sync`; на хосте и в VM — каждый в свой файл). Ключи блока
-**перебивают** ручные правки, остальные ключи остаются. Сейчас: без
-`Co-Authored-By`/подписи в PR и без ссылки на сессию (`attribution`), модель
-`claude-sonnet-5-5`, режим разрешений `auto`, экономия токенов (автосжатие на
-500K; без синхронизации скиллов и коннекторов claude.ai, без Artifact, редкие
-скиллы выключены). Поменять — править блок и `nixos-rebuild switch`. Уже
-запущенный `claude` настройки не перечитывает — перезапустить.
+Claude Code установлен из Nix. На хосте и в VM используются отдельные
+каталоги `~/.claude`. Личные настройки, включая модель по умолчанию,
+можно редактировать в `settings.json`. Nix управляет системными правилами
+в `/etc/claude-code/managed-settings.json`.
 
 ### Браузер для агента (Playwright MCP)
 
-`claude-sync` прописывает MCP-сервер `playwright` в `~/.claude/.claude.json`
-(`baseMcp` в `claude-code.nix`); остальные серверы не трогаются, но
-на хосте запускаются только разрешённые (`claude-managed.nix`). Браузер —
-Chromium из nixpkgs. На хосте в сессии Hyprland окно видно;
-`PLAYWRIGHT_MCP_HEADLESS=1` оставляет headless. В VM — только headless.
+На хосте Playwright объявлен в `/etc/claude-code/managed-mcp.json`.
+В госте при необходимости зарегистрируй его штатной командой:
+
+```sh
+claude mcp add --scope user playwright /etc/claude-code/playwright-mcp
+```
+
+Launcher использует Chromium из Nix. В графической сессии хоста виден
+браузер, в VM используется headless. На хосте можно принудительно выбрать
+headless через `PLAYWRIGHT_MCP_HEADLESS=1`.
 
 В VM есть и обычный `chromium` (только `--headless`): для puppeteer,
 chrome-devtools-mcp, lighthouse — они находят его через `CHROME_PATH` /
@@ -385,33 +417,20 @@ chrome-devtools-mcp, lighthouse — они находят его через `CHR
 в недоверенной среде: копировать только для отдельного аккаунта и при необходимости
 удалять.
 
-### Claude Code и opencode через npm (без автообновления)
+### CLI агентов через npm
 
-Nix-пакет `claude-code` неизменяем. Активация home-manager (`claudeCodeNpm`,
-`opencodeNpm` в `modules/home/mise.nix`) ставит Claude Code, opencode и плагин
-моделей в `~/.npm-global`, если их там нет. **Автообновление выключено**
-(2026-11-13): ни Claude Code сам (`DISABLE_AUTOUPDATER`), ни таймер в VM
-больше ничего не обновляют. Обновить руками:
-
-```bash
-make agents-update     # хост
-agent-vm update        # VM
-```
-
-Обёртка `claude` запускает `~/.npm-global/bin/claude`, если он есть, иначе
-nix-бинарь — базовые настройки применяются в обоих случаях. В VM — свой
-`~/.npm-global`: недостающее ставит сервис `agent-npm-install` при старте VM
-(dsh не трогает — у него закреплённая версия). Список — `npmAgents` в
-`agent-vm.nix`. Откат: `npm install -g @anthropic-ai/claude-code@<версия>`.
+Claude Code обновляется вместе с Nix. `make agents-update` на хосте
+обновляет OpenCode. В VM `agent-vm update` обновляет OpenCode v2, Codex и Pi
+в `~/.npm-global`. При обнаружении старого пакета `opencode-ai` сервис
+удаляет его и восстанавливает бинарь v2. Для Pi используется `--ignore-scripts`.
 
 ### opencode в VM
 
 `aiov` / `agent-vm opencode`. Конфиг — `/etc/opencode/opencode.json` в госте
 (глобальный `~/.config/opencode/opencode.json` — симлинк на него) — копия `~/.config/nixos-local/opencode.json` на момент
 сборки (на хосте `~/.config/opencode/opencode.json` ссылается прямо на этот файл; в репозитории его больше нет).
-Скилы: opencode не читает плагины Claude, поэтому скилы из них копируются в
-`~/.config/opencode/skills` (`opencode-skills-sync`: на хосте — при каждом
-запуске `opencode`, в VM — при загрузке, перед kandev).
+Навыки OpenCode устанавливает `agent-toolkit` через `init . --agent opencode`
+или `skills-global --agent opencode` для общего набора.
 Правка доходит до VM после `switch` и `agent-vm down && up`.
 
 **Сессии opencode — выгрузка на хост, не общая БД (2026-11-25).** Сессии

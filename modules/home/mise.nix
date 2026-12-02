@@ -154,33 +154,8 @@ in
     fi
   '';
 
-  # Claude Code из npm (2026-10-21): пакет Nix неизменяем и отстаёт от npm
-  # (2.1.300 против 2.1.306), тогда как установка npm в доступный на запись
-  # префикс обновляется одной командой (`make agents-update`; автообновление
-  # выключено 2026-11-13 -- DISABLE_AUTOUPDATER в modules/nixos/packages/
-  # claude-code.nix). Обёртка `claude` предпочитает ~/.npm-global/bin/claude
-  # и откатывается к пакету Nix, поэтому сбой здесь лишь оставляет более
-  # старую версию. Node берётся из mise (bootstrap выше), npm -- через
-  # `mise exec`. Идемпотентно: пропускается, когда уже установлено --
-  # обновления дальше -- только руками (make agents-update). Никогда не валит switch
-  # (нет сети, mise недоступен).
-  home.activation.claudeCodeNpm = lib.hm.dag.entryAfter [ "miseGlobalTools" ] ''
-    if [ ! -x "$HOME/.npm-global/bin/claude" ]; then
-      run ${pkgs.mise}/bin/mise exec node@lts -- \
-        npm install -g --prefix "$HOME/.npm-global" @anthropic-ai/claude-code \
-        || echo "claudeCodeNpm: npm install failed, the Nix claude-code stays in use" >&2
-    fi
-  '';
-
-  # opencode -- так же из npm, а не из nixpkgs (2026-11-13, просьба: «как
-  # claude, не из никса», версия 2). v2 -- это пакет @opencode/cli (бинари
-  # `opencode` и `opencode2`), v1 -- opencode-ai; kandev знает оба
-  # (managedruntime, OpenCodeV1Package/V2Package). Обновляется сам (как
-  # Claude), здесь только первая установка. Проверено: 2.3.0 читает наш
-  # ~/.config/opencode/opencode.json (провайдер litellm), glm-5.2 отвечает.
-  # Запуск -- через обёртку `opencode` в desktop-apps.nix: ~/.npm-global/bin
-  # нарочно не в PATH (там и голый claude мимо своей обёртки).
-  home.activation.opencodeNpm = lib.hm.dag.entryAfter [ "claudeCodeNpm" ] ''
+  # OpenCode v2 устанавливается отдельно от пакета Claude Code из Nix.
+  home.activation.opencodeNpm = lib.hm.dag.entryAfter [ "miseGlobalTools" ] ''
     if [ ! -x "$HOME/.npm-global/lib/node_modules/@opencode/cli/bin/opencode.exe" ]; then
       run ${pkgs.mise}/bin/mise exec node@lts -- \
         npm install -g --prefix "$HOME/.npm-global" @opencode/cli \
@@ -219,13 +194,9 @@ in
   # задаёт (проверено), так что обычное присваивание подходит -- нет
   # существующего значения, которое нужно сохранить.
   home.sessionVariables = {
-    # Хостовый двойник ~/.npm-global в VM (agent-vm.nix): каждый
-    # `npm install -g` -- включая самообновление самого Claude Code, который
-    # запускает npm в *текущем* префиксе -- попадает в ~/.npm-global, где
-    # ищет обёртка `claude`. Без этого апдейтер ставил claude в каталог node
-    # у mise (2026-10-22), который первый в PATH, перекрывал обёртку и
-    # отправлял claude в ~/.claude до введения аккаунтов (логин «пропадал»).
-    # Для вступления в силу нужен повторный вход в сессию.
+    # Сохранить расположение личных настроек и авторизации после перехода
+    # с прежней обёртки на нативный Claude Code.
+    CLAUDE_CONFIG_DIR = "$HOME/.claude";
     NPM_CONFIG_PREFIX = "$HOME/.npm-global";
     CPATH = lib.concatMapStringsSep ":" (p: "${p.dev}/include") rubyBuildLibs;
     LIBRARY_PATH = lib.concatMapStringsSep ":" (p: "${lib.getLib p}/lib") rubyBuildLibs;
