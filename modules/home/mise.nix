@@ -223,4 +223,23 @@ in
     #   mise uninstall ruby@X && mise install ruby@X
     MISE_RUBY_COMPILE = "false";
   };
+
+  # npm устанавливает глобальные команды в bin своего префикса.
+  home.sessionPath = lib.mkBefore [ "$HOME/.npm-global/bin" ];
+
+  # direnv может заменить PATH после загрузки профиля, например через use nix.
+  # Восстанавливаем каталог npm после хуков direnv и mise, если его убрали.
+  programs.zsh.initContent = lib.mkOrder 2000 ''
+    _restore_npm_global_path() {
+      local npm_bin="$HOME/.npm-global/bin"
+      if (( ! ''${path[(Ie)$npm_bin]} )); then
+        path=("$npm_bin" "''${path[@]}")
+      fi
+    }
+
+    autoload -Uz add-zsh-hook
+    add-zsh-hook chpwd _restore_npm_global_path
+    add-zsh-hook precmd _restore_npm_global_path
+    _restore_npm_global_path
+  '';
 }
