@@ -391,6 +391,17 @@ certs-update`, затем `make switch`. Ruby (в отличие от `curl` и 
 верит промежуточному CA без корня, поэтому без этого бандла ломается первым.
 Контейнеры и agent-VM системное хранилище не наследуют.
 
+### Что делать, если терминал не находит openssl?
+
+Для разового запуска используй `nix shell nixpkgs#openssl -c openssl version`.
+Вместо `version` можно передать нужную подкоманду OpenSSL. После применения
+конфигурации NixOS `openssl` доступен напрямую в терминале хоста.
+
+В закреплённом nixpkgs отдельный OpenSSL GOST Engine не найден.
+Пакет `gost` в nixpkgs — Go-прокси. Если нужен именно параметр
+`openssl ... -engine gost`, понадобится собрать [gost-engine/engine](https://github.com/gost-engine/engine)
+под версию OpenSSL в конфигурации.
+
 ### Как пользоваться корпоративным LiteLLM (opencode)?
 
 Нужны рабочий VPN (`nmcli connection up work`) и токен в
