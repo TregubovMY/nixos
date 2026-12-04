@@ -2,7 +2,7 @@
 # имя машине. Её отчёт о железе, ./facter.json, пишет bin/install-host на самой
 # машине, и он коммитится.
 {
-  imports = [ ../common.nix ];
+  imports = [ ../common.nix ../../modules/nixos/work-secrets.nix ];
   networking.hostName = "demiurge";
 
   # Throne (прокси) на этом конкретном хосте уже настроен и работает -- см.

@@ -58,6 +58,8 @@ make switch HOST=<имя>                                # Makefile сам по�
 
 ## Секреты (Bitwarden)
 
+Для автоматической выдачи секретов в VM используется [Bitwarden Secrets Manager](docs/AGENT-VM.md#bitwarden-secrets-manager). Машинный токен лежит в защищённом файле на хосте. VM получает указанные в конфигурации секреты в `/run/agent-vm-secrets`.
+
 Пароли, ключи, токены — не в git (sops-nix из плана выведен целиком, см.
 `system-plan.md` §6): всё живёт в Bitwarden как secure note, на новой
 машине копируется руками в нужный файл. Общий принцип один и тот же для
