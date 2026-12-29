@@ -11,3 +11,7 @@
 -- препинания требуют экранирования и нужны редко. Режим вставки по-прежнему
 -- печатает по-русски.
 vim.o.langmap = "ФИСВУАПРШОЛДЬТЩЗЙКЫЕГМЦЧНЯ;ABCDEFGHIJKLMNOPQRSTUVWXYZ,фисвуапршолдьтщзйкыегмцчня;abcdefghijklmnopqrstuvwxyz"
+
+-- Автоопределение русских кодировок Windows (CP1251) и KOI8-R при открытии
+-- старых текстовых файлов, не только UTF-8/latin1 (запрошено 2026-12-29).
+vim.o.fileencodings = "ucs-bom,utf-8,cp1251,koi8-r,default,latin1"

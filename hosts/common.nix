@@ -148,6 +148,13 @@ in
 
   time.timeZone = "Europe/Moscow";
   i18n.defaultLocale = "ru_RU.UTF-8";
+  # По умолчанию NixOS собирает только defaultLocale и C.UTF-8 — без
+  # en_US.UTF-8 и не-UTF-8 локалей (ru_RU.KOI8-R, ru_RU/ISO-8859-5 и др.).
+  # `"all"` берёт готовый бинарный glibc-locales из cache.nixos.org (без
+  # пересборки glibc с нуля) и не падает на отсутствующей в апстримном
+  # localedata/SUPPORTED записи `ru_RU.CP1251` (CP1251/CP866 для перекодировки
+  # файлов и архивов идут через gconv/iconv, unar, convmv и enca).
+  i18n.supportedLocales = [ "all" ];
 
   # Нужно, потому что desktop-apps.nix тянет unfree-пакеты (RubyMine,
   # Chrome, VSCode, Postman), а allowUnfree = true во flake.nix
