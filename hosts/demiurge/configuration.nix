@@ -1,9 +1,17 @@
 # Машина "demiurge". Всё общее лежит в ../common.nix; этот файл только даёт
 # имя машине. Её отчёт о железе, ./facter.json, пишет bin/install-host на самой
 # машине, и он коммитится.
+{ config, ... }:
 {
   imports = [ ../common.nix ../../modules/nixos/work-secrets.nix ];
   networking.hostName = "demiurge";
+
+  # Публичный ключ для входящего SSH на demiurge (запрошено 2026-12-29;
+  # приватный ключ остаётся на клиентском устройстве). NixOS кладёт ключи из
+  # этой опции в /etc/ssh/authorized_keys.d/<user> рядом с ~/.ssh/authorized_keys.
+  users.users.${config.mainUser}.openssh.authorizedKeys.keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICHQHmm7uo49oTUWVMKCD6aXLD0AtKSNWWdXqYGK9US2"
+  ];
 
   # Throne (прокси) на этом конкретном хосте уже настроен и работает -- см.
   # собственный комментарий в hosts/common.nix о том, почему это не может быть

@@ -15,11 +15,12 @@
 let
   cfg = config.remoteAccess;
 
-  # TCP: ssh, wayvnc. TCP+UDP: LocalSend (UDP — обнаружение устройств в LAN,
-  # TCP — сама передача по TLS).
+  # TCP: ssh, wayvnc, orca (LAN-порт мобильного клиента Orca Mobile).
+  # TCP+UDP: LocalSend (UDP — обнаружение устройств в LAN, TCP — сама передача по TLS).
   sshPort = 22;
   vncPort = 5900;
   localsendPort = 53317;
+  orcaPort = 6768;
 
   # Приватные диапазоны RFC 1918 + link-local. IPv6 сознательно не трогаем:
   # ни один из трёх сервисов не обещает работу по v6 в LAN, а лишнее правило
@@ -38,6 +39,11 @@ let
     # ниже и открываются здесь только для диапазонов LAN, как и всё остальное.
     { proto = "tcp"; port = "1714:1764"; }
     { proto = "udp"; port = "1714:1764"; }
+  ] ++ lib.optionals config.desktopApps.orca.enable [
+    # Orca Mobile (onorca.dev, запрошено 2026-12-29): при подключении по LAN
+    # мобильный клиент ходит на WebSocket RPC-сервер Orca Desktop (порт 6768).
+    # При lanOnly открыт только для частных сетей и закрыт для podman+/virbr+.
+    { proto = "tcp"; port = orcaPort; }
   ];
 
   # Запуск `wayvnc` с одноразовым паролем и свежим сертификатом.
@@ -215,7 +221,8 @@ in
       allowedTCPPortRanges = lib.mkForce [ ];
       allowedUDPPortRanges = lib.mkForce [ ];
     } else {
-      allowedTCPPorts = [ sshPort vncPort localsendPort ];
+      allowedTCPPorts = [ sshPort vncPort localsendPort ]
+        ++ lib.optionals config.desktopApps.orca.enable [ orcaPort ];
       allowedUDPPorts = [ localsendPort ];
     };
 
