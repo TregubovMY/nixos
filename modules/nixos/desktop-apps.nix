@@ -196,9 +196,30 @@
       # Архиваторы в GUI (запрошено 2026-10-26: zip не открывался в
       # Nautilus). Сам Nautilus архивы не читает -- нужен отдельный
       # обработчик; file-roller (GNOME Archive Manager) -- парный к нему,
-      # GTK4 в той же теме. Внешние бинарники (unzip/zip/7z) он берёт из
-      # PATH: unzip и zip лежат в modules/nixos/base.nix.
+      # GTK4 в той же теме. Внешние бинарники (unzip/zip/7zz/unrar/unar) он
+      # берёт из PATH (modules/nixos/base.nix).
       file-roller
+
+      # Базовые десктоп-приложения для типовых форматов файлов (запрошено
+      # 2026-12-29: не было просмотрщика картинок, блокнота, читалки книг,
+      # калькулятора, превью видео/картинок). Подобраны GTK4/libadwaita в
+      # одной теме с Nautilus/Evince/File Roller:
+      # - loupe: просмотр изображений (PNG/JPG/WebP/GIF/SVG/AVIF/HEIC/BMP/TIFF);
+      # - gnome-text-editor: лёгкий текстовый редактор (TXT/LOG/MD/INI/CONF),
+      #   в диалоге открытия/сохранения умеет явно выбирать CP1251/KOI8-R/UTF-8;
+      # - foliate: электронные книги (EPUB/FB2/MOBI/AZW3/CBZ/CBR);
+      # - gnome-calculator: калькулятор (правило float для org.gnome.Calculator
+      #   уже есть в hyprland.lua);
+      # - gnome-font-viewer: просмотр шрифтов (TTF/OTF/WOFF);
+      # - ffmpegthumbnailer + glycin-loaders: генерация превью видео и
+      #   современных форматов картинок в Nautilus (вместе с pathsToLink ниже).
+      loupe
+      gnome-text-editor
+      foliate
+      gnome-calculator
+      gnome-font-viewer
+      ffmpegthumbnailer
+      glycin-loaders
     ];
 
     # §5.1.2 Телефон ↔ ПК (решено 2026-08-10) — модуль сам ставит
@@ -223,6 +244,9 @@
 
     # §5.9 Виртуализация
     virtualisation.libvirtd.enable = true;
+    # Windows 11 требует TPM 2.0. Эмулятор даёт каждой VM отдельный TPM,
+    # поэтому физический модуль хоста остаётся в распоряжении NixOS.
+    virtualisation.libvirtd.qemu.swtpm.enable = true;
     programs.virt-manager.enable = true;
     # В группу libvirtd пользователь НЕ добавляется (hosts/common.nix,
     # комментарий у extraGroups: группа = root без пароля): virt-manager при
@@ -237,6 +261,10 @@
     # записали. Пользовательский файл всё равно приоритетнее, если он есть.
     # До этого `xdg-mime query default inode/directory` отвечал code.desktop.
     services.gvfs.enable = true;
+    # Без этого NixOS не линкует файлы .thumbnailer (ffmpegthumbnailer, glycin,
+    # evince) в /run/current-system/sw/share/thumbnailers, и Nautilus не рисует
+    # превью видео и части форматов изображений.
+    environment.pathsToLink = [ "share/thumbnailers" ];
 
     # Шрифты для документов (LibreOffice не показывал текст docx, 2026-10-26).
     # До этого на системе был ТОЛЬКО Nerd Font из modules/nixos/hyprland.nix:
@@ -253,15 +281,104 @@
       carlito
       caladea
     ];
+    # Системные ассоциации форматов (/etc/xdg/mimeapps.list; пользовательский
+    # ~/.config/mimeapps.list приоритетнее и не затирается). Имена .desktop для
+    # LibreOffice в nixpkgs без префикса libreoffice- (writer/calc/impress —
+    # проверено по /run/current-system/sw/share/applications/).
     xdg.mime.defaultApplications = {
       "inode/directory" = "org.gnome.Nautilus.desktop";
-      # Без явного дефолта zip мог уходить в случайное приложение
-      # (или ни в какое) -- те же причины system-wide, что выше.
+
+      # Изображения -> Loupe
+      "image/png" = "org.gnome.Loupe.desktop";
+      "image/jpeg" = "org.gnome.Loupe.desktop";
+      "image/webp" = "org.gnome.Loupe.desktop";
+      "image/gif" = "org.gnome.Loupe.desktop";
+      "image/bmp" = "org.gnome.Loupe.desktop";
+      "image/tiff" = "org.gnome.Loupe.desktop";
+      "image/svg+xml" = "org.gnome.Loupe.desktop";
+      "image/avif" = "org.gnome.Loupe.desktop";
+      "image/heif" = "org.gnome.Loupe.desktop";
+      "image/heic" = "org.gnome.Loupe.desktop";
+      "image/x-icon" = "org.gnome.Loupe.desktop";
+
+      # Видео и аудио -> mpv
+      "video/mp4" = "mpv.desktop";
+      "video/x-matroska" = "mpv.desktop";
+      "video/webm" = "mpv.desktop";
+      "video/x-msvideo" = "mpv.desktop";
+      "video/quicktime" = "mpv.desktop";
+      "video/mpeg" = "mpv.desktop";
+      "video/ogg" = "mpv.desktop";
+      "video/x-flv" = "mpv.desktop";
+      "video/x-ms-wmv" = "mpv.desktop";
+      "audio/mpeg" = "mpv.desktop";
+      "audio/flac" = "mpv.desktop";
+      "audio/ogg" = "mpv.desktop";
+      "audio/wav" = "mpv.desktop";
+      "audio/x-wav" = "mpv.desktop";
+      "audio/mp4" = "mpv.desktop";
+      "audio/aac" = "mpv.desktop";
+      "audio/opus" = "mpv.desktop";
+      "audio/webm" = "mpv.desktop";
+      "audio/x-matroska" = "mpv.desktop";
+
+      # Обычный текст -> GNOME Text Editor (XML/код по-прежнему открываются
+      # через VS Code / neovim по выбору пользователя)
+      "text/plain" = "org.gnome.TextEditor.desktop";
+      "text/markdown" = "org.gnome.TextEditor.desktop";
+      "text/x-log" = "org.gnome.TextEditor.desktop";
+
+      # PDF / DjVu / PS -> Evince
+      "application/pdf" = "org.gnome.Evince.desktop";
+      "image/vnd.djvu" = "org.gnome.Evince.desktop";
+      "image/vnd.djvu+multipage" = "org.gnome.Evince.desktop";
+      "application/postscript" = "org.gnome.Evince.desktop";
+
+      # Электронные книги и комиксы -> Foliate
+      "application/epub+zip" = "com.github.johnfactotum.Foliate.desktop";
+      "application/x-fictionbook+xml" = "com.github.johnfactotum.Foliate.desktop";
+      "application/x-mobipocket-ebook" = "com.github.johnfactotum.Foliate.desktop";
+      "application/vnd.amazon.mobi8-ebook" = "com.github.johnfactotum.Foliate.desktop";
+      "application/vnd.comicbook+zip" = "com.github.johnfactotum.Foliate.desktop";
+      "application/vnd.comicbook-rar" = "com.github.johnfactotum.Foliate.desktop";
+
+      # Офисные документы -> LibreOffice
+      "application/msword" = "writer.desktop";
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" = "writer.desktop";
+      "application/vnd.oasis.opendocument.text" = "writer.desktop";
+      "application/rtf" = "writer.desktop";
+      "text/rtf" = "writer.desktop";
+      "application/vnd.ms-excel" = "calc.desktop";
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" = "calc.desktop";
+      "application/vnd.oasis.opendocument.spreadsheet" = "calc.desktop";
+      "text/csv" = "calc.desktop";
+      "application/vnd.ms-powerpoint" = "impress.desktop";
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation" = "impress.desktop";
+      "application/vnd.oasis.opendocument.presentation" = "impress.desktop";
+
+      # Архивы -> File Roller
       "application/zip" = "org.gnome.FileRoller.desktop";
       "application/x-7z-compressed" = "org.gnome.FileRoller.desktop";
+      "application/vnd.rar" = "org.gnome.FileRoller.desktop";
+      "application/x-rar" = "org.gnome.FileRoller.desktop";
+      "application/x-rar-compressed" = "org.gnome.FileRoller.desktop";
       "application/x-tar" = "org.gnome.FileRoller.desktop";
       "application/gzip" = "org.gnome.FileRoller.desktop";
+      "application/x-compressed-tar" = "org.gnome.FileRoller.desktop";
+      "application/x-bzip2" = "org.gnome.FileRoller.desktop";
+      "application/x-bzip-compressed-tar" = "org.gnome.FileRoller.desktop";
+      "application/x-xz" = "org.gnome.FileRoller.desktop";
       "application/x-xz-compressed-tar" = "org.gnome.FileRoller.desktop";
+      "application/zstd" = "org.gnome.FileRoller.desktop";
+      "application/x-zstd-compressed-tar" = "org.gnome.FileRoller.desktop";
+
+      # Шрифты -> GNOME Font Viewer
+      "font/ttf" = "org.gnome.font-viewer.desktop";
+      "font/otf" = "org.gnome.font-viewer.desktop";
+      "font/woff" = "org.gnome.font-viewer.desktop";
+      "font/woff2" = "org.gnome.font-viewer.desktop";
+      "application/x-font-ttf" = "org.gnome.font-viewer.desktop";
+      "application/x-font-otf" = "org.gnome.font-viewer.desktop";
     };
   };
 }
