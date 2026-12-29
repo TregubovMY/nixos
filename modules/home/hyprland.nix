@@ -608,6 +608,16 @@
 -- (само переключение раскладки в xkb) к этой опции не относится и
 -- исправлением не затрагивается.
 hl.config({
+  general = {
+    -- DMS в сгенерированном dms/layout.lua явно ставит resize_on_border = false,
+    -- из-за чего размер окон нельзя менять перетаскиванием границы мышкой
+    -- (запрошено 2026-12-29). Наш блок грузится ПОСЛЕ require("dms.layout"),
+    -- поэтому перекрывает это значение: включает ресайз за границы/зазоры и
+    -- расширяет зону захвата вокруг тонкой 2px-рамки.
+    resize_on_border = true,
+    extend_border_grab_area = 15,
+    hover_icon_on_border = true,
+  },
   input = {
     kb_layout = "us,ru",
     kb_options = "grp:caps_toggle",
@@ -620,6 +630,15 @@ hl.config({
     -- окно, по которому вы кликнули последним (без перехвата фокуса при
     -- наведении, поэтому 1 не выбрано). Не проверено вживую.
     follow_mouse = 2,
+    -- Не перекидывать фокус при переходе между тайловыми и плавающими окнами:
+    -- лечит цикл перехвата фокуса/курсора в XWayland-попапах и диалогах
+    -- JetBrains (RubyMine, запрошено 2026-12-29).
+    float_switch_override_focus = 0,
+  },
+  cursor = {
+    -- Не телепортировать курсор обратно в окно при смене фокуса (в т.ч. между
+    -- главным окном RubyMine и его дочерними диалогами/попапами).
+    no_warps = true,
   },
   -- Блокировка с отказом в закрытом состоянии (см. dms-lock-crash-recovery в
   -- этом файле): перезапущенный DMS может перехватить блокировку упавшего
@@ -702,6 +721,20 @@ hl.window_rule({
 	match = { title = "^(Picture-in-Picture|Picture in picture|Картинка в картинке)$" },
 	float = true,
 	pin = true,
+})
+-- JetBrains (RubyMine и др.) под XWayland порождают служебные окна-попапы
+-- (подсказки, выпадающие списки, drag-and-drop) с заголовком `win0`/`win1`…
+-- или пустым классом/заголовком. Без no_initial_focus Hyprland передаёт им
+-- фокус и ломает захват курсора/фокуса (запрошено 2026-12-29; стандартный
+-- рецепт из вики Hyprland для Lua/XWayland).
+hl.window_rule({
+	match = { class = "^jetbrains-.*$", title = "^win.*$", xwayland = true },
+	float = true,
+	no_initial_focus = true,
+})
+hl.window_rule({
+	match = { class = "^$", title = "^$", xwayland = true, float = true, fullscreen = false, pin = false },
+	no_initial_focus = true,
 })
 -- NIXOS-MANAGED WINDOWRULES END
 HYPRLUA
