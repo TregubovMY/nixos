@@ -77,6 +77,51 @@ glibc; лечится пересборкой `mise uninstall ruby@X && mise inst
 ruby@X` на хосте. Подробности и профилактика — `NIX-HOWTO.md`, раздел
 «Освободить место».
 
+### Как обновить Codex CLI
+
+`codex` из `~/.npm-global/bin` установлен как глобальный пакет npm
+`@openai/codex`. Команда обновления с явным префиксом работает и в проектном
+окружении, если в нём доступен npm:
+
+```bash
+npm install -g --prefix "$HOME/.npm-global" @openai/codex@latest
+"$HOME/.npm-global/bin/codex" --version
+```
+
+Если обновление возвращает `EAI_AGAIN`, проверь доступность registry из того
+же терминала командой `npm view @openai/codex dist-tags.latest`. При проверке
+на `demiurge` запрос из песочницы Codex вернул `EAI_AGAIN`, а с хоста прошёл.
+
+### Как проверить наличие libpq
+
+`ldconfig -p` читает кэш glibc. На NixOS этого кэша обычно нет, а `psql`
+находит `libpq.so.5` по записанному в бинарнике пути в Nix store. Чтобы
+узнать путь библиотеки, которую использует `psql`, и проверить доступность
+`libpq` для сборки в текущем окружении, выполни:
+
+```bash
+ldd /run/current-system/sw/bin/psql | grep libpq
+pkg-config --modversion libpq
+pkg-config --cflags --libs libpq
+```
+
+Home Manager добавляет каталог с `libpq.pc` в `PKG_CONFIG_PATH` через
+`modules/home/mise.nix`, в частности для сборки Ruby-гема `pg`.
+
+Если `ruby -rpg` выдаёт `libpq.so.5: cannot open shared object file`, а
+`pkg-config` видит `libpq`, проверь `ldd` для указанного в ошибке `pg_ext.so`.
+У гема, собранного вне Nix store, в `RUNPATH` может остаться путь к уже
+удалённому экземпляру `libpq`. Для `pg 1.5.9` на Ruby 2.5.1 помогает
+пересборка той же версии гема. Из каталога проекта с его окружением сборки:
+
+```bash
+mise exec ruby@2.5.1 -- gem pristine pg --version 1.5.9
+mise exec ruby@2.5.1 -- ruby -rpg -e 'puts PG.library_version'
+```
+
+Пересборка проверена на временной копии установленного гема. Подробности
+об исчезающих зависимостях из Nix store — в [NIX-HOWTO.md](NIX-HOWTO.md#после-чистки-не-запускается-rubybundle-из-mise).
+
 ## Docker / docker-compose
 
 Работает как обычно — `docker compose up`/`docker-compose up` в папке
@@ -85,11 +130,74 @@ Docker-совместимом режиме (подробности и причи
 раздел «podman + mise»). Логин в приватный registry — через Bitwarden,
 см. `README.md`, таблица «Секреты».
 
-## Открыть docx / xlsx / PDF / XML
+Если rootless Podman пишет `unable to create a new pause process`, а
+`podman system migrate` падает на отсутствующем `conmon.pid` под
+`/run/user/$(id -u)/containers`, проверь процессы на хосте. На `demiurge`
+полная перезагрузка очистила `/run`, но ошибка повторилась после запуска
+Postgres и Redis. Процессы были живы, а их PID-файлы исчезли. Доступ
+вернуло восстановление отсутствующих `pause.pid` и `conmon.pid` по живым
+PID после проверки маркера `_PODMAN_PAUSE=1` и ID контейнеров в аргументах
+`conmon`. Старые PID могут быть переиспользованы.
 
-- docx, xlsx, pptx, odt — LibreOffice (`libreoffice`, словари ru/en), двойной клик в Nautilus.
-- PDF — Evince.
-- XML — это текст: VS Code (`code файл.xml`) или neovim.
+Причина на `demiurge` оказалась во встроенном терминале Android Studio.
+Обёртка `bwrap` запускает его в отдельном пространстве имён пользователя с
+общим с хостом `/run/user/$UID`. Из этого пространства имён чтение
+`/proc/<pid>/environ` живого pause-процесса возвращает `Permission denied`.
+Podman 6.1.4 воспринимает это как признак устаревшего PID и удаляет файлы
+из общего каталога. Ошибка после этого видна и в обычных терминалах, в
+том числе в RubyMine. Подробности в [Podman #29986](https://github.com/podman-container-tools/podman/issues/29986).
+В конфигурации zsh для терминалов JetBrains задан `CONTAINER_HOST`, чтобы
+`docker` (Podman) и дочерние скрипты работали через пользовательский API.
+До применения конфигурации или в уже открытой вкладке JetBrains выполни:
+
+```bash
+export CONTAINER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"
+docker ps
+```
+
+Если сокет перестал принимать соединения после падений API, после
+восстановления PID-файлов выполни на хосте
+`systemctl --user reset-failed podman.socket podman.service`, затем
+`systemctl --user start podman.socket`.
+
+`podman system reset` удаляет контейнеры, образы и тома.
+
+## Базовые приложения для файлов
+
+Системные ассоциации заданы в `modules/nixos/desktop-apps.nix` (`/etc/xdg/mimeapps.list`;
+личный `~/.config/mimeapps.list` приоритетнее — если какой-то формат уже привязан там,
+например PDF к браузеру, поменяйте через Nautilus → Свойства → «Открывать с помощью»):
+
+- Картинки (PNG/JPG/WebP/GIF/SVG/AVIF/HEIC/BMP/TIFF) — **Loupe** (`loupe`).
+- Видео и аудио (MP4/MKV/WebM/AVI/MOV/MP3/FLAC/OGG/WAV/M4A/Opus) — **mpv**.
+- Обычный текст (TXT/LOG/MD) — **GNOME Text Editor** (`gnome-text-editor`, умеет выбирать кодировку CP1251/KOI8-R/UTF-8 при открытии и сохранении).
+- XML / код — VS Code (`code файл.xml`) или neovim.
+- Офисные документы (docx/xlsx/pptx/odt/ods/odp/rtf/csv) — **LibreOffice** (`libreoffice`, словари ru/en).
+- PDF / DjVu / PS — **Evince**.
+- Электронные книги и комиксы (EPUB/FB2/MOBI/AZW3/CBZ/CBR) — **Foliate**.
+- Архивы (ZIP/7z/RAR/TAR/GZ/BZ2/XZ/ZST) — **File Roller** (`file-roller` + бэкенды `unzip`/`zip`/`_7zz`/`unrar`/`unar`).
+- Шрифты (TTF/OTF/WOFF) — **GNOME Font Viewer**. Калькулятор — **GNOME Calculator**.
+- Превью видео и картинок в Nautilus — `ffmpegthumbnailer` + `glycin-loaders`. После первого `switch`, если старые пустые превью закэшировались: `nautilus -q && rm -rf ~/.cache/thumbnails/`.
+
+### Русские кодировки (имена файлов и старые Windows-архивы)
+
+В системе включён полный набор локалей glibc (`i18n.supportedLocales = [ "all" ]` в
+`hosts/common.nix`: `ru_RU.UTF-8`, `en_US.UTF-8`, `ru_RU.KOI8-R`, `ru_RU/ISO-8859-5` и др.,
+а перекодировки `CP1251`/`CP866` работают через `iconv`, `unar`, `convmv`, `enca`). Если Windows-архив `.zip` упакован в CP866/CP1251
+без флага UTF-8, обычный `unzip` создаёт файлы с «неверной кодировкой», которые GUI-программы
+отказываются открывать:
+
+- **Распаковать Windows-архив правильно:** `unar archive.zip` (автоопределение кодировки)
+  или явно `unar -e CP866 archive.zip` / `7zz x -mcp=866 archive.zip` (или `1251`).
+- **Починить уже распакованные битые имена на диске:** сначала просмотр без изменений,
+  потом применение с `--notest`:
+  ```bash
+  convmv -f cp866 -t utf8 -r .              # или -f cp1251 (проверка)
+  convmv -f cp866 -t utf8 -r --notest .     # переименовать
+  ```
+- **Содержимое текстового файла в CP1251/KOI8-R:** `enconv -L russian -x UTF-8 файл.txt`
+  (или `iconv -f CP1251 -t UTF-8 in.txt > out.txt`). Neovim (`fileencodings`) и GNOME Text Editor
+  открывают CP1251/KOI8-R напрямую.
 
 ## Claude: где запускать и как сменить аккаунт
 
@@ -108,7 +216,7 @@ Code, не из nixpkgs (ставит `opencodeNpm` в `modules/home/mise.nix`, 
 самое (`agent-npm-install`), конфиг — глобальный `~/.config/opencode/opencode.json`.
 
 **Модели шлюза** opencode берёт сам: плагин `opencode-plugin-litellm` читает
-`/v1/models` (ручного списка в конфиге нет). Новая модель на шлюзе появляется
+`/v1/models`. Новая модель на шлюзе появляется
 в `/models` без правок конфига. Список плагин держит в кэше
 (`~/.cache/opencode-litellm`) и обновляет в фоне — новая модель видна со
 следующего запуска.
@@ -133,7 +241,12 @@ model». Пробовали и `opencode-models-discovery` (написан по�
 `aio` — opencode на хосте, `aiov` — в VM (`ai --opencode [--vm]`,
 `agent-vm opencode`). Модель — `glm-5.2` через корпоративный шлюз LiteLLM,
 токен — файл `~/.config/agent-secrets/litellm-token` (README, «Секреты»).
-Конфиг один на хост и VM: `modules/home/opencode/opencode.json` — на хосте `~/.config/opencode/opencode.json` ссылается прямо на него, правка на месте сразу в git. VPN не нужен:
+На хосте `~/.config/opencode/opencode.json` ссылается на
+`~/.config/nixos-local/opencode.json`. Правки действуют при новом запуске OpenCode.
+Если OpenCode сообщает `Model unavailable: litellm/glm-5.2`, проверьте токен
+шлюза и наличие `provider.litellm.models."glm-5.2"` в локальном JSON.
+Явная запись с `"name": "GLM-5.2"` позволяет запустить модель, даже если
+плагин её не обнаружил. VPN не нужен:
 шлюз сейчас отвечает на публичном адресе (с VPN — на `172.22.201.2`, для VM
 это разрешено исключением в прокси).
 
@@ -168,6 +281,24 @@ Push и MR — всегда вручную.
 | SSH | 22/tcp | только ключ (пароль отключён), 3 попытки, fail2ban банит перебор | свой публичный ключ — в `~/.ssh/authorized_keys` этой машины; с другой: `ssh max@<адрес>` |
 | Файлы (LocalSend) | 53317 tcp+udp | каждый входящий файл нужно подтвердить; PIN — в настройках LocalSend | открыть LocalSend, вкладка «Получить»; на телефоне/ноутбуке — то же приложение |
 | Телефон (KDE Connect) | 1714–1764 | спаривание с подтверждением | свой модуль, firewall открывает сам |
+| Orca Mobile (LAN) | 6768/tcp | спаривание по QR/ссылке в Orca Desktop (`orca pair --mobile`) | открыт в `remote-access.nix`, если включён `desktopApps.orca.enable` (только LAN при `lanOnly`) |
+
+**Входящие SSH и Orca Mobile при включённом Throne (TUN-режим).** Если с другого
+устройства в LAN соединение по SSH или Orca Mobile висит/падает, пока поднят Throne:
+1. В Throne → **Настройки → Настройки TUN**: включить **Private Range Bypass**
+   (`route_exclude_address`) с диапазонами `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+   `169.254.0.0/16` (плюс `100.64.0.0/10` для Tailscale); выключить **Auto Redirect**
+   (на Linux его nftables-перехват ломает входящие на хост); при сохранении проблемы
+   проверить с выключенным **Strict Route**.
+2. В Throne → **Настройки маршрутизации**: выше proxy-правил добавить **Direct** для
+   `geoip:private` (и своей LAN-подсети). Для **Orca Mobile через интернет (Orca Relay)**
+   используются исходящие HTTPS/WSS к `onorca.dev` (`login.onorca.dev`, `relay.onorca.dev`,
+   `*.relay.onorca.dev`) — добавить суффикс `onorca.dev` в **Proxy** (если блокируется
+   провайдером) или в **Direct** (если прокси рвёт WebSocket).
+3. Выключить и снова включить TUN (или **Restart Core**).
+4. Быстрая проверка: временно выключить TUN на 10 с (изолирует Throne от firewall/sshd);
+   проверить баны SSH: `sudo fail2ban-client status sshd`, и слушающие порты:
+   `ss -ltnp | grep -E '22|6768'`.
 
 **Подключиться к удалённому экрану этой машины** (с другого компьютера): VNC-клиент
 (на Linux — Remmina, протокол VNC), адрес из вывода `remote-screen`, порт 5900,
@@ -201,6 +332,12 @@ KDE Connect (1714–1764). Контейнеры podman на эти порты н
 Посмотреть, что реально слушает машина: `ss -ltnup`.
 
 ## Русская раскладка: что работает и почему не всё
+
+Для автоисправления слов, набранных в неверной раскладке, под Hyprland
+подходит по заявленной совместимости [PowerSwitcher](https://github.com/illnar-io/power_switcher).
+Он читает события клавиатуры через evdev и перепечатывает слова через
+uinput. В текущей конфигурации он не установлен; CapsLock переключает
+русскую и английскую раскладки вручную.
 
 Горячие клавиши ломаются на русской раскладке по одной причине: программа получает
 не «клавишу V», а букву «м». Единого переключателя «починить везде» нет — чинится
@@ -261,11 +398,23 @@ Options (в Firefox `about:addons` → Vimium → Preferences; в Chrome пра�
 = true`; `zsh-autocomplete` — меню автодополнения по ходу набора (заметно тяжелее, ломает
 часть привязок). Сейчас не включены.
 
-## Окна: прокрутка, фокус, блокировка
+## Окна: прокрутка, фокус, размер, блокировка
 
 - Колесо мыши теперь крутит окно **под курсором**, а печатает по-прежнему туда, куда
   последний раз кликнули (`follow_mouse = 2` в Hyprland). Раньше (`0`) крутилось
   окно в фокусе, даже если курсор над другим.
+- **Изменение размера окон мышкой:** тянуть за границу или зазор между окнами
+  (`resize_on_border = true`, `extend_border_grab_area = 15` в `modules/home/hyprland.nix`
+  — перекрывает `resize_on_border = false` из `dms/layout.lua`), либо зажать
+  `SUPER + правая кнопка мыши` в любом месте окна (`SUPER + левая кнопка` — перетаскивание).
+- **RubyMine / JetBrains под Hyprland (залипание/захват курсора в окнах):**
+  в `modules/home/hyprland.nix` заданы `input.float_switch_override_focus = 0`,
+  `cursor.no_warps = true` и `no_initial_focus` для служебных XWayland-окон `win*`.
+  Дополнительно можно перевести саму IDE на нативный Wayland: в RubyMine →
+  `Help → Edit Custom VM Options...` добавить `-Dawt.toolkit.name=WLToolkit` и
+  перезапустить IDE (проверить в `Help → About`: `sun.awt.wl.WLToolkit`). Если
+  курсор залип на drag-and-drop — помогает `Esc` (аварийно: `SUPER + Tab` /
+  смена рабочего стола или `hyprctl reload`).
 - `Win+L` (и `Win+Alt+L` из набора DMS) — обычная блокировка экрана.
 
 ## Трекер времени
@@ -483,3 +632,19 @@ certs-update`, затем `make switch`. Ruby (в отличие от `curl` и 
   ответ помнится несколько минут. То же для `virsh -c qemu:///system` в
   терминале. Группа `libvirtd` убрана: она давала root без пароля любому
   процессу пользователя.
+
+## Как проверить, что занимает оперативную память
+
+- `free -h` — смотри на `available`: это оценка памяти, которую можно
+  выделить приложениям без свопа, включая часть кэша, которую ядро может освободить.
+- `systemd-cgtop -b -n 1 -m --depth=8` — расход по группам процессов.
+  Родительская группа включает дочерние. VM агента и её virtiofsd
+  видны в отдельных сервисах.
+- `cat /proc/pressure/memory` — если `avg10`, `avg60` и `avg300`
+  около нуля, процессы в эти интервалы практически не ждали освобождения памяти.
+- В Firefox `Shift+Esc` открывает `about:processes`. Колонка «Память»
+  показывает расход по процессам, строка «Расширения» объединяет все
+  расширения. PID помогает сопоставить веб-процесс из `ps` с сайтом.
+  [Справка Mozilla](https://support.mozilla.org/en-US/kb/task-manager-tabs-or-extensions-are-slowing-firefox)
+
+- **Как запустить Windows 11 в окне на NixOS?** В `virt-manager` выберите QEMU/KVM и создайте VM из [ISO Microsoft](https://www.microsoft.com/software-download/windows11). Выделите 4 vCPU, 8 ГиБ ОЗУ и 80 ГиБ на диске с запасом места. Перед установкой откройте настройки VM и проверьте UEFI с Secure Boot, TPM 2.0 (Emulator), диск SATA, сеть e1000e и дисплей SPICE. Двойной щелчок по VM открывает её экран.
