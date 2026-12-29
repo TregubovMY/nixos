@@ -32,6 +32,18 @@
     # подсказку по одному слову -- именно то поведение, которое просили.
     # "\e[5C"/"\e[5D" покрывают терминалы, опускающие "1;".
     initContent = ''
+      # В терминалах JetBrains Podman должен работать как клиент хостового
+      # сокета. IDE в отдельном user namespace (например Android Studio под
+      # bwrap) может видеть общий /run/user, но не читать окружение живого
+      # pause-процесса. Локальный Podman тогда удаляет его PID-файл
+      # (https://github.com/podman-container-tools/podman/issues/29986).
+      # `docker` у нас указывает на Podman, который выбирает удалённый режим
+      # по CONTAINER_HOST. Экспорт нужен и дочерним процессам вроде bin/dev.
+      if [[ $TERMINAL_EMULATOR == JetBrains-* && -n $XDG_RUNTIME_DIR &&
+            -z ''${CONTAINER_HOST:-} && -z ''${CONTAINER_CONNECTION:-} ]]; then
+        export CONTAINER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"
+      fi
+
       # Ctrl+Влево/Вправо и Ctrl+Backspace перескакивали/удаляли целый путь
       # за раз, а не останавливались на каждом "/" (сообщено вживую
       # 2026-10-19) -- проблема не в bindkey: $WORDCHARS по умолчанию у zsh
